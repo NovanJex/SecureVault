@@ -48,15 +48,15 @@
 ## 📷 界面预览
 
 <p align="center">
-  <img src="docs/screenshots/securevault-main.png" alt="凭证详情：登录信息、TOTP 动态码与密码强度诊断" width="100%" />
+  <img src="screenshots/securevault-main.png" alt="凭证详情：登录信息、TOTP 动态码与密码强度诊断" width="100%" />
 </p>
 
 | 应用内更新 | 设置中心 |
 |:---:|:---:|
-| ![应用内更新](docs/screenshots/securevault-update.png) | ![设置中心](docs/screenshots/securevault-settings.png) |
+| ![应用内更新](screenshots/securevault-update.png) | ![设置中心](screenshots/securevault-settings.png) |
 
 <p align="center">
-  <img src="docs/screenshots/securevault-audit.png" alt="安全审计：评分、弱密码、复用与老化检测" width="100%" />
+  <img src="screenshots/securevault-audit.png" alt="安全审计：评分、弱密码、复用与老化检测" width="100%" />
 </p>
 
 ---

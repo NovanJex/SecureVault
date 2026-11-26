@@ -50,15 +50,15 @@ Get the latest version from [Releases](https://github.com/NovanJex/SecureVault/r
 ## 📷 Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/securevault-main.png" alt="Credential detail: login info, TOTP code and password strength" width="100%" />
+  <img src="screenshots/securevault-main.png" alt="Credential detail: login info, TOTP code and password strength" width="100%" />
 </p>
 
 | In-app Update | Settings |
 |:---:|:---:|
-| ![In-app update](docs/screenshots/securevault-update.png) | ![Settings](docs/screenshots/securevault-settings.png) |
+| ![In-app update](screenshots/securevault-update.png) | ![Settings](screenshots/securevault-settings.png) |
 
 <p align="center">
-  <img src="docs/screenshots/securevault-audit.png" alt="Security audit: score, weak, reused and aging passwords" width="100%" />
+  <img src="screenshots/securevault-audit.png" alt="Security audit: score, weak, reused and aging passwords" width="100%" />
 </p>
 
 ---
