@@ -14,15 +14,15 @@
 </p>
 
 <p align="center">
-  <b>Zero-knowledge · Fully offline · Cross-platform desktop password manager</b>
+  <b>Zero-knowledge · Local-first · Cross-platform desktop password manager</b>
 </p>
 
 <p align="center">
-  Built with <b>Tauri v2 + React 19 + Rust</b>. All cryptographic operations run in the Rust backend — your data stays 100% local, no network, no cloud, ever.
+  Built with <b>Tauri v2 + React 19 + Rust</b> — a local-first password manager with <b>AES-256-GCM</b> encryption, <b>Argon2id / PBKDF2</b>, <b>KeePass (KDBX)</b> import/export, <b>TOTP</b> and encrypted <b>WebDAV</b> sync. All cryptographic operations run in the Rust backend; your data stays local by default and connects only when you enable sync or check for updates.
 </p>
 
 <p align="center">
-  📖 <a href="README_ZH.md">中文文档</a>
+  📖 <a href="README.md">中文文档</a>
 </p>
 
 ---
@@ -50,15 +50,15 @@ Get the latest version from [Releases](https://github.com/NovanJex/SecureVault/r
 ## 📷 Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/securevault-main.png" alt="Main interface: credential list and detail (with TOTP code)" width="100%" />
+  <img src="docs/screenshots/securevault-main.png" alt="Credential detail: login info, TOTP code and password strength" width="100%" />
 </p>
 
 | In-app Update | Settings |
 |:---:|:---:|
-| ![](docs/screenshots/securevault-update.png) | ![](docs/screenshots/securevault-settings.png) |
+| ![In-app update](docs/screenshots/securevault-update.png) | ![Settings](docs/screenshots/securevault-settings.png) |
 
 <p align="center">
-  <img src="docs/screenshots/securevault-audit.png" alt="Security audit: score, weak and leaked passwords" width="100%" />
+  <img src="docs/screenshots/securevault-audit.png" alt="Security audit: score, weak, reused and aging passwords" width="100%" />
 </p>
 
 ---
@@ -71,7 +71,9 @@ Get the latest version from [Releases](https://github.com/NovanJex/SecureVault/r
 | Data Encryption | **AES-256-GCM** | Random 12-byte nonce, authenticated encryption, tamper-proof |
 | File I/O | Atomic write (temp + rename) | Prevents corruption on unexpected shutdown |
 | Integrity | **SHA-256** checksum | Verified on every backup import |
-| Storage | OS app data directory | `%LOCALAPPDATA%` (Windows) / `Application Support` (macOS) |
+| Sync Transport | HTTPS (Basic Auth) | Only locally encrypted ciphertext is uploaded — the WebDAV server cannot read it |
+| Master Password | Never stored or uploaded | Keys are derived from it; losing it means the vault cannot be recovered |
+| Storage | OS app data directory | `%LOCALAPPDATA%` (Windows) / `Application Support` (macOS) / `~/.local/share` (Linux) |
 
 ---
 
@@ -85,6 +87,8 @@ Get the latest version from [Releases](https://github.com/NovanJex/SecureVault/r
 - **Password history** — keeps the last 5 replaced passwords; view / copy / restore anytime
 - **Trash** — deleted items can be restored; permanent erase requires confirmation
 - **Recent-use sorting** — recently opened or copied items first
+- **TOTP 2FA codes** — built-in authenticator (Base32 secrets, 80-bit compatible), one-click copy
+- **Custom fields & expiry reminders** — add custom fields to any item, with expiry reminders and expired markers
 - **Auto-lock** — configurable idle timeout, sensitive data wiped from memory on lock
 
 ### 🧬 Encryption & Backup
@@ -102,6 +106,7 @@ Get the latest version from [Releases](https://github.com/NovanJex/SecureVault/r
 - **Password aging** — detects passwords not updated in over 365 days
 - **Compromised check** — matches against known leaked password patterns
 - **One-click fix** — auto-generate strong replacement passwords
+- **Expired credentials** — summarizes expired and expiring items
 - **Report export** — one-click CSV health report (Excel-friendly, no plaintext passwords)
 
 ### 🎲 Password Generator
@@ -116,9 +121,11 @@ Get the latest version from [Releases](https://github.com/NovanJex/SecureVault/r
 - **Multi-language UI** — follows the system locale (Chinese, English fallback)
 - **In-app updates** (Windows / macOS) — check, verify (minisign), download and install from Settings, then relaunch
 - **AppImage auto-update** — ships `.upd_info` + `.zsync` for AppImageUpdate
-- **WebDAV sync** — built-in WebDAV client (Nutstore / NAS / Nextcloud); ciphertext upload, zero-knowledge server, smart sync with 3-way conflict resolution
-- **Local auto backups** — keeps the 5 most recent backups on every save, one-click restore
+- **Encrypted WebDAV sync** — built-in WebDAV client (Nutstore / NAS / Nextcloud); server URL auto-completion with a live file-path preview and an illustrated setup guide; only ciphertext is uploaded (zero-knowledge server), with auto-sync after unlock/save and 3-way conflict resolution
+- **Local auto backups** — keeps the 5 most recent backups on every save (at least 10 minutes apart), viewable and restorable from Settings
+- **Browser extension package** — one-click Manifest V3 extension ZIP with session unlock and an online simulator, plus copyable encrypted sync data
 - **Multilingual extension template** — generated browser extension follows the UI language (Chinese / English)
+- **About & privacy** — built-in About dialog with privacy policy, security notes, open-source licenses and feedback channels
 
 ---
 
@@ -126,10 +133,10 @@ Get the latest version from [Releases](https://github.com/NovanJex/SecureVault/r
 
 | Action | How |
 | --- | --- |
-| Create credential | Click "新建凭证" in sidebar |
+| Create credential | Click **New Credential** in the sidebar |
 | Toggle password visibility | Click the 👁 button on any password field |
 | Copy to clipboard | Hover any field — copy button appears |
-| Lock vault | Click "立即锁定保险箱" in sidebar footer |
+| Lock vault | Click **Lock Vault Now** in the sidebar footer |
 
 ---
 
@@ -152,23 +159,30 @@ Get the latest version from [Releases](https://github.com/NovanJex/SecureVault/r
 
 ```text
 src/
-├── components/          # 11 UI components
+├── components/          # 17 UI components
 │   ├── LockScreen.tsx            # vault lock / master password creation
 │   ├── CredentialDetail.tsx      # credential detail view (with password history)
 │   ├── PasswordGenerator.tsx     # password & passphrase generator
 │   ├── SecurityAudit.tsx         # security audit dashboard (with report export)
 │   ├── SplashScreen.tsx          # startup splash animation
+│   ├── WebDavCard.tsx            # WebDAV cloud sync configuration
+│   ├── LocalBackupCard.tsx       # local auto-backup entry
+│   ├── VaultBackupModal.tsx      # backup list and restore
+│   ├── AboutModal.tsx            # about / privacy / security
+│   ├── UpdateModal / UpToDateModal   # in-app updates
 │   └── BrowserExtensionHub / BrowserImportPreview / DatePicker / FolderModal / DeleteConfirmModal / ImportPasswordModal
-├── hooks/               # 3 custom React hooks
+├── hooks/               # 4 custom React hooks
 │   ├── useVault.ts               # encryption, CRUD, auto-save
+│   ├── useWebDavSync.ts          # WebDAV sync and auto-sync
 │   ├── usePasswordGenerator.ts   # generation logic
 │   └── useSecurityAudit.ts       # audit calculation
-├── utils/               # 8 utility modules
+├── utils/               # 9 utility modules
 │   ├── tauriBridge.ts            # Tauri IPC wrapper
 │   ├── vaultStorage.ts           # encrypted storage operations
 │   ├── browserImport.ts          # Chrome/1Password/LastPass/Bitwarden import
 │   ├── kdbxImport.ts             # KeePass KDBX import
 │   ├── extensionGenerator.ts     # browser extension packaging
+│   ├── webdavUrl.ts              # WebDAV URL normalization
 │   ├── otp.ts                    # TOTP secret parsing
 │   ├── dateUtils.ts              # date & expiry helpers
 │   └── wordlist.ts               # BIP39 2048 English word list
@@ -178,7 +192,7 @@ src/
 ├── main.tsx             # entry point
 └── index.css            # global styles & animations
 src-tauri/
-├── src/main.rs          # Rust crypto backend (14 Tauri commands)
+├── src/main.rs          # Rust crypto backend (21 Tauri commands)
 ├── Cargo.toml           # Rust dependencies
 ├── capabilities/        # Tauri plugin permissions
 └── icons/               # application icons (PNG, ICO, ICNS)

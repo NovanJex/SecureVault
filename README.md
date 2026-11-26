@@ -14,11 +14,11 @@
 </p>
 
 <p align="center">
-  <b>零知识 · 纯本地 · 跨平台桌面密码管理器</b>
+  <b>零知识 · 本地优先 · 跨平台桌面密码管理器</b>
 </p>
 
 <p align="center">
-  基于 <b>Tauri v2 + React 19 + Rust</b> 构建。所有加密操作在 Rust 后端完成，数据 100% 本地存储，绝不联网，绝不上云。
+  基于 <b>Tauri v2 + React 19 + Rust</b> 构建的本地优先密码管理器：<b>AES-256-GCM</b> 加密、<b>Argon2id / PBKDF2</b>、<b>KeePass（.kdbx）</b>互通、<b>TOTP</b> 与 <b>WebDAV</b> 加密同步。数据默认 100% 本地存储，仅在你主动同步或检查更新时联网，且只传输加密数据。
 </p>
 
 <p align="center">
@@ -48,15 +48,15 @@
 ## 📷 界面预览
 
 <p align="center">
-  <img src="docs/screenshots/securevault-main.png" alt="主界面：凭证列表与详情（含 TOTP 动态码）" width="100%" />
+  <img src="docs/screenshots/securevault-main.png" alt="凭证详情：登录信息、TOTP 动态码与密码强度诊断" width="100%" />
 </p>
 
 | 应用内更新 | 设置中心 |
 |:---:|:---:|
-| ![](docs/screenshots/securevault-update.png) | ![](docs/screenshots/securevault-settings.png) |
+| ![应用内更新](docs/screenshots/securevault-update.png) | ![设置中心](docs/screenshots/securevault-settings.png) |
 
 <p align="center">
-  <img src="docs/screenshots/securevault-audit.png" alt="安全审计：评分、弱密码与泄露检测" width="100%" />
+  <img src="docs/screenshots/securevault-audit.png" alt="安全审计：评分、弱密码、复用与老化检测" width="100%" />
 </p>
 
 ---
@@ -69,7 +69,9 @@
 | 数据加密 | **AES-256-GCM** | 随机 Nonce，认证加密，防篡改 |
 | 文件写入 | 原子写入（临时文件 + 重命名） | 防止意外断电导致数据损坏 |
 | 完整性校验 | **SHA-256** | 导入备份时自动验证 |
-| 存储位置 | 系统应用数据目录 | Windows `%LOCALAPPDATA%` / macOS `Application Support` |
+| 同步传输 | HTTPS（Basic Auth） | 仅上传本地加密后的密文，网盘服务端无法读取内容 |
+| 主密码 | 不存储、不上传 | 密钥由主密码派生，遗失后无法找回 |
+| 存储位置 | 系统应用数据目录 | Windows `%LOCALAPPDATA%` / macOS `Application Support` / Linux `~/.local/share` |
 
 ---
 
@@ -83,6 +85,8 @@
 - **密码历史** — 修改密码时自动保留最近 5 个旧密码，随时查看 / 复制 / 恢复
 - **回收站** — 删除的条目可随时恢复，彻底清除需二次确认
 - **最近使用排序** — 列表优先展示最近打开或复制过的条目
+- **TOTP 两步验证码** — 内置动态验证码（Base32 密钥，兼容 80-bit），一键复制
+- **自定义字段与到期提醒** — 每条凭证可添加自定义字段，支持到期日提醒与过期标记
 - **自动锁定** — 可配置空闲超时，锁定时从内存中擦除密钥和解密数据
 
 ### 🧬 加密与备份
@@ -100,6 +104,7 @@
 - **密码老化** — 检测超过 365 天未更新的密码
 - **泄露匹配** — 与已知泄露密码特征对比
 - **一键修补** — 自动生成高强度替换密码
+- **到期凭证统计** — 汇总已过期与即将到期的凭证
 - **报告导出** — 一键导出密码健康报告（CSV，兼容 Excel，不含明文密码）
 
 ### 🎲 密码生成器
@@ -114,9 +119,11 @@
 - **多语言界面** — 跟随系统语言自动切换（中文环境中文，其余英文）
 - **应用内在线更新**（Windows / macOS）— 设置页检查更新、minisign 签名校验、下载安装并自动重启
 - **AppImage 自动更新** — 内置更新信息（`.upd_info` + `.zsync`），支持 AppImageUpdate 增量更新
-- **WebDAV 同步** — 内置 WebDAV 客户端（坚果云 / NAS / Nextcloud），密文上传、服务端零知识，智能同步与冲突三选一
-- **本地自动备份** — 每次保存自动保留最近 5 份备份，支持一键恢复
+- **WebDAV 加密同步** — 内置 WebDAV 客户端（坚果云 / NAS / Nextcloud）；服务地址自动补全并实时预览实际同步文件，内置图文指引；仅上传密文（服务端零知识），支持解锁 / 保存后自动同步与冲突三选一
+- **本地自动备份** — 每次保存自动保留最近 5 份（间隔至少 10 分钟），设置页可查看并一键恢复
+- **浏览器扩展包** — 一键生成 Manifest V3 扩展 ZIP，内置免输入解锁与在线模拟器，可复制扩展同步密文
 - **多语言扩展模板** — 生成的浏览器扩展包跟随界面语言（中 / 英）
+- **关于与隐私说明** — 内置关于弹窗：隐私政策、安全说明、开源许可与反馈渠道
 
 ---
 
@@ -150,23 +157,30 @@
 
 ```text
 src/
-├── components/          # 11 个 UI 组件
+├── components/          # 17 个 UI 组件
 │   ├── LockScreen.tsx            # 保险箱锁定 / 主密码创建
 │   ├── CredentialDetail.tsx      # 凭证详情视图（含密码历史面板）
 │   ├── PasswordGenerator.tsx     # 密码与助记词生成器
 │   ├── SecurityAudit.tsx         # 安全审计仪表板（含报告导出）
 │   ├── SplashScreen.tsx          # 启动 Splash 动画
+│   ├── WebDavCard.tsx            # WebDAV 云端同步配置
+│   ├── LocalBackupCard.tsx       # 本地自动备份入口
+│   ├── VaultBackupModal.tsx      # 本地备份列表与恢复
+│   ├── AboutModal.tsx            # 关于 / 隐私 / 安全说明
+│   ├── UpdateModal / UpToDateModal   # 应用内更新
 │   └── BrowserExtensionHub / BrowserImportPreview / DatePicker / FolderModal / DeleteConfirmModal / ImportPasswordModal
-├── hooks/               # 3 个自定义 React Hook
+├── hooks/               # 4 个自定义 React Hook
 │   ├── useVault.ts               # 加密、CRUD、自动保存
+│   ├── useWebDavSync.ts          # WebDAV 同步与自动同步
 │   ├── usePasswordGenerator.ts   # 密码生成逻辑
 │   └── useSecurityAudit.ts       # 审计计算逻辑
-├── utils/               # 8 个工具模块
+├── utils/               # 9 个工具模块
 │   ├── tauriBridge.ts            # Tauri IPC 封装
 │   ├── vaultStorage.ts           # 加密存储操作
 │   ├── browserImport.ts          # 浏览器 / 1Password / LastPass / Bitwarden 导入
 │   ├── kdbxImport.ts             # KeePass KDBX 导入
 │   ├── extensionGenerator.ts     # 浏览器扩展打包
+│   ├── webdavUrl.ts              # WebDAV 地址规范化
 │   ├── otp.ts                    # TOTP 密钥解析
 │   ├── dateUtils.ts              # 日期与到期计算
 │   └── wordlist.ts               # BIP39 2048 英文词库
@@ -176,7 +190,7 @@ src/
 ├── main.tsx             # 入口
 └── index.css            # 全局样式与动画
 src-tauri/
-├── src/main.rs          # Rust 加密后端（14 个 Tauri 命令）
+├── src/main.rs          # Rust 加密后端（21 个 Tauri 命令）
 ├── Cargo.toml           # Rust 依赖
 ├── capabilities/        # Tauri 插件权限
 └── icons/               # 应用图标（PNG, ICO, ICNS）
