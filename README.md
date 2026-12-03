@@ -44,6 +44,8 @@
 > 🍎 **macOS 提示**：请先将 SecureVault.app 拖入「应用程序」文件夹再启动（直接从 DMG 挂载盘运行会导致每次启动都弹出安全授权）。如提示"无法验证开发者"，在「系统设置 → 隐私与安全性」点「仍要打开」，或终端执行 `xattr -cr /Applications/SecureVault.app` 后重新打开。
 >
 > 🐧 **Linux 提示**：老系统 (Ubuntu 20.04-) 需执行 `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev`；新系统 (Ubuntu 24.04+) 如缺少 libfuse2，运行 `./SecureVault-X.X.X-x86_64.AppImage --appimage-extract-and-run` 即可。
+>
+> 🟢 **便携版提示**：解压 ZIP 后进入 `SecureVault` 文件夹，直接运行 `SecureVault_vX.X.X_Windows_Portable.exe` 即可，无需安装。
 
 ---
 
@@ -95,7 +97,7 @@
 - **密码历史** — 修改密码时自动保留最近 5 个旧密码，随时查看 / 复制 / 恢复
 - **回收站** — 删除的条目可随时恢复，彻底清除需二次确认
 - **最近使用排序** — 列表优先展示最近打开或复制过的条目
-- **TOTP 两步验证码** — 内置动态验证码（Base32 密钥，兼容 80-bit），一键复制
+- **TOTP 两步验证码** — 内置动态验证码（Base32 密钥，兼容 80-bit 及 Steam Guard），一键复制
 - **自定义字段与到期提醒** — 每条凭证可添加自定义字段，支持到期日提醒与过期标记
 - **自动锁定** — 可配置空闲超时，锁定时从内存中擦除密钥和解密数据
 
@@ -167,7 +169,7 @@
 
 ```text
 src/
-├── components/          # 17 个 UI 组件
+├── components/          # 16 个 UI 组件
 │   ├── LockScreen.tsx            # 保险箱锁定 / 主密码创建
 │   ├── CredentialDetail.tsx      # 凭证详情视图（含密码历史面板）
 │   ├── PasswordGenerator.tsx     # 密码与助记词生成器
@@ -178,7 +180,7 @@ src/
 │   ├── VaultBackupModal.tsx      # 本地备份列表与恢复
 │   ├── AboutModal.tsx            # 关于 / 隐私 / 安全说明
 │   ├── UpdateModal / UpToDateModal   # 应用内更新
-│   └── BrowserExtensionHub / BrowserImportPreview / DatePicker / FolderModal / DeleteConfirmModal / ImportPasswordModal
+│   └── BrowserExtensionHub / BrowserImportPreview / DatePicker / DeleteConfirmModal / ImportPasswordModal
 ├── hooks/               # 4 个自定义 React Hook
 │   ├── useVault.ts               # 加密、CRUD、自动保存
 │   ├── useWebDavSync.ts          # WebDAV 同步与自动同步
@@ -212,7 +214,7 @@ src-tauri/
 
 ### 环境要求
 
-- **Node.js** 18+
+- **Node.js** 20+
 - **Rust**（通过 [rustup](https://rustup.rs) 安装）
 - **Windows**：需要 [Visual Studio C++ 生成工具](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022)
 

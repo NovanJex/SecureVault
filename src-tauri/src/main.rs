@@ -1215,3 +1215,27 @@ mod webdav_url_tests {
         assert!(normalize_webdav_url("").is_err());
     }
 }
+
+#[cfg(test)]
+mod totp_tests {
+    use totp_rs::{Algorithm, Secret, TOTP};
+
+    #[test]
+    fn rfc6238_sha1_test_vectors() {
+        // RFC 6238 Appendix B: ASCII "12345678901234567890" encoded in Base32
+        let secret = Secret::Encoded("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ".to_string());
+        let bytes = secret.to_bytes().unwrap();
+        let totp = TOTP::new(Algorithm::SHA1, 6, 0, 30, bytes).unwrap();
+        let cases = [
+            (59u64, "287082"),
+            (1111111109, "081804"),
+            (1111111111, "050471"),
+            (1234567890, "005924"),
+            (2000000000, "279037"),
+            (20000000000, "353130"),
+        ];
+        for (time, expected) in cases {
+            assert_eq!(totp.generate(time), expected);
+        }
+    }
+}

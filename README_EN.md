@@ -45,7 +45,7 @@ Get the latest version from [Releases](https://github.com/NovanJex/SecureVault/r
 >
 > 🐧 **Linux tip**: Older distros (Ubuntu 20.04-): `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev`. Newer distros (Ubuntu 24.04+) missing libfuse2: run `./SecureVault-X.X.X-x86_64.AppImage --appimage-extract-and-run`.
 >
-> 🟢 **Portable**: Extract the ZIP, open the `SecureVault` folder, and run `SecureVault_X.X.X_Windows.exe` directly — no installation required.
+> 🟢 **Portable**: Extract the ZIP, open the `SecureVault` folder, and run `SecureVault_vX.X.X_Windows_Portable.exe` directly — no installation required.
 
 ---
 
@@ -97,7 +97,7 @@ Both apps share the same data format: enter the **same HTTPS WebDAV URL and the 
 - **Password history** — keeps the last 5 replaced passwords; view / copy / restore anytime
 - **Trash** — deleted items can be restored; permanent erase requires confirmation
 - **Recent-use sorting** — recently opened or copied items first
-- **TOTP 2FA codes** — built-in authenticator (Base32 secrets, 80-bit compatible), one-click copy
+- **TOTP 2FA codes** — built-in authenticator (Base32 secrets, 80-bit & Steam Guard compatible), one-click copy
 - **Custom fields & expiry reminders** — add custom fields to any item, with expiry reminders and expired markers
 - **Auto-lock** — configurable idle timeout, sensitive data wiped from memory on lock
 
@@ -169,7 +169,7 @@ Both apps share the same data format: enter the **same HTTPS WebDAV URL and the 
 
 ```text
 src/
-├── components/          # 17 UI components
+├── components/          # 16 UI components
 │   ├── LockScreen.tsx            # vault lock / master password creation
 │   ├── CredentialDetail.tsx      # credential detail view (with password history)
 │   ├── PasswordGenerator.tsx     # password & passphrase generator
@@ -180,7 +180,7 @@ src/
 │   ├── VaultBackupModal.tsx      # backup list and restore
 │   ├── AboutModal.tsx            # about / privacy / security
 │   ├── UpdateModal / UpToDateModal   # in-app updates
-│   └── BrowserExtensionHub / BrowserImportPreview / DatePicker / FolderModal / DeleteConfirmModal / ImportPasswordModal
+│   └── BrowserExtensionHub / BrowserImportPreview / DatePicker / DeleteConfirmModal / ImportPasswordModal
 ├── hooks/               # 4 custom React hooks
 │   ├── useVault.ts               # encryption, CRUD, auto-save
 │   ├── useWebDavSync.ts          # WebDAV sync and auto-sync
@@ -214,7 +214,7 @@ src-tauri/
 
 ### Prerequisites
 
-- **Node.js** 18+
+- **Node.js** 20+
 - **Rust** (via [rustup](https://rustup.rs))
 - **Windows**: [Visual Studio C++ Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022)
 
@@ -267,7 +267,7 @@ Output: `src-tauri/target/release/bundle/nsis/` (Windows NSIS installer).
 | `v1.1.0` | 2026-08-02 | Browser extension hub, Argon2id extension support, portable fixes, backup kdf |
 | `v1.0.0` | 2026-07-23 | Initial release — full vault, dual KDF, audit, generator |
 
-> See [CHANGELOG.md](CHANGELOG.md) for details.
+> See [CHANGELOG_EN.md](CHANGELOG_EN.md) for details.
 
 ---
 

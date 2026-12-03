@@ -54,7 +54,6 @@ import { useVault } from "./hooks/useVault";
 import { usePasswordGenerator } from "./hooks/usePasswordGenerator";
 import { useSecurityAudit } from "./hooks/useSecurityAudit";
 import { LockScreen } from "./components/LockScreen";
-import { FolderModal } from "./components/FolderModal";
 import { DeleteConfirmModal } from "./components/DeleteConfirmModal";
 import { ImportPasswordModal } from "./components/ImportPasswordModal";
 import { SplashScreen } from "./components/SplashScreen";

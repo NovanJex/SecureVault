@@ -7,4 +7,11 @@ coverage/
 src-tauri/target/
 src-tauri/gen/
 .claude/
+.vscode/
+.idea/
+.env
+.env.local
+.env.*.local
+Thumbs.db
+*.swp
 
