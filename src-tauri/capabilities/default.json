@@ -15,8 +15,5 @@
     "shell:allow-open",
     "updater:default",
     "process:default"
-  ],
-  "remote": {
-    "urls": ["http://localhost:1420"]
-  }
+  ]
 }

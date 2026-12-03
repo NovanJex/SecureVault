@@ -135,7 +135,7 @@ jobs:
           gh release upload "$VERSION" "SecureVault_${VERSION}_Windows_x64_zh-CN.msi" --repo ${{ github.repository }} --clobber
 
           # Portable zip
-          BIN="src-tauri/target/release/secure-vault-desktop.exe"
+          BIN="src-tauri/target/release/SecureVault.exe"
           STAGING="SecureVault"
           mkdir -p "$STAGING"
           cp "$BIN" "$STAGING/SecureVault_${VERSION}_Windows_Portable.exe"

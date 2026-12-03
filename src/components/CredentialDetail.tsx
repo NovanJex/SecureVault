@@ -9,6 +9,7 @@ import {
 import type { VaultItem } from "../types";
 import { generateTotp } from "../utils/tauriBridge";
 import { isExpired, daysUntilExpiry, formatDateCn } from "../utils/dateUtils";
+import { KNOWN_COMPROMISED } from "../hooks/useSecurityAudit";
 import { t, tf, localizeError } from "../i18n";
 
 export interface CredentialDetailProps {
@@ -50,8 +51,8 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = ({
       <div className="max-w-5xl mx-auto bg-white border border-slate-200/80 rounded-2xl p-6 md:p-8 shadow-sm space-y-6">
         <div className="space-y-6">
           {/* Item header */}
-          <div className="flex items-start justify-between border-b border-slate-200 pb-4">
-            <div className="flex items-center space-x-4">
+          <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
+            <div className="flex items-center space-x-4 min-w-0 flex-1">
               <div className={`w-14 h-14 rounded-xl flex items-center justify-center shrink-0 shadow-sm border ${
                 item.type === "login" ? "bg-blue-50 border-blue-100 text-blue-600" :
                 item.type === "card" ? "bg-emerald-50 border-emerald-100 text-emerald-600" :
@@ -63,9 +64,9 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = ({
                 {item.type === "note" && <FileText className="w-7 h-7" />}
                 {item.type === "identity" && <FileCheck2 className="w-7 h-7" />}
               </div>
-              <div>
-                <div className="flex items-center space-x-2">
-                  <h1 className="text-xl font-bold text-slate-900 leading-none">{item.title}</h1>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center space-x-2 min-w-0">
+                  <h1 className="text-xl font-bold text-slate-900 leading-tight truncate">{item.title}</h1>
                   {item.expiresAt && (() => {
                     const days = daysUntilExpiry(item.expiresAt);
                     if (isExpired(item.expiresAt)) {
@@ -104,16 +105,16 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = ({
                 <Field label={t("用户名 / 登录邮箱")} value={item.username || ""} onCopy={() => onCopy(item.username || "", t("用户名"))} />
                 <div className="border-b border-slate-100 pb-2.5 relative group">
                   <p className="text-[10px] font-bold text-slate-400 tracking-wider uppercase">{t("密码")}</p>
-                  <div className="flex items-center justify-between mt-1.5">
-                    <p className="text-xs font-bold text-slate-800 font-mono tracking-widest">
+                  <div className="flex items-center justify-between mt-1.5 gap-2">
+                    <p className="text-xs font-bold text-slate-800 font-mono tracking-widest break-all min-w-0">
                       {revealedPasswords[item.id] ? item.password : "••••••••••••••••"}
                     </p>
                     <div className="flex items-center space-x-2.5 ml-2 shrink-0">
-                      <button onClick={() => onToggleReveal(item.id)} className="text-slate-400 hover:text-blue-600 transition-colors"
+                      <button type="button" onClick={() => onToggleReveal(item.id)} className="text-slate-400 hover:text-blue-600 transition-colors cursor-pointer"
                         title={revealedPasswords[item.id] ? t("隐藏密码") : t("显示密码")}>
                         {revealedPasswords[item.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       </button>
-                      <button onClick={() => onCopy(item.password || "", t("密码"))} className="text-slate-400 hover:text-blue-600 transition-colors"><Copy className="w-3.5 h-3.5" /></button>
+                      <button type="button" onClick={() => onCopy(item.password || "", t("密码"))} className="text-slate-400 hover:text-blue-600 transition-colors cursor-pointer" title={t("复制密码")}><Copy className="w-3.5 h-3.5" /></button>
                     </div>
                   </div>
                 </div>
@@ -134,11 +135,11 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = ({
                 <Field label={t("资产所有人/备查代号")} value={item.cardName || ""} onCopy={() => onCopy(item.cardName || "", t("持卡人"))} />
                 <div className="border-b border-slate-100 pb-2.5 relative group">
                   <p className="text-[10px] font-bold text-slate-400 tracking-wider uppercase">{t("卡号 / 充值券密钥")}</p>
-                  <div className="flex items-center justify-between mt-1.5">
-                    <p className="text-xs font-bold text-slate-800 font-mono">{revealedPasswords[item.id] ? item.cardNumber : "•••• •••• •••• ••••"}</p>
-                    <div className="flex items-center space-x-2.5 ml-2">
-                      <button onClick={() => onToggleReveal(item.id)} className="text-slate-400 hover:text-blue-600 transition-colors">{revealedPasswords[item.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}</button>
-                      <button onClick={() => onCopy(item.cardNumber || "", t("卡号"))} className="text-slate-400 hover:text-blue-600 transition-colors"><Copy className="w-3.5 h-3.5" /></button>
+                  <div className="flex items-center justify-between mt-1.5 gap-2">
+                    <p className="text-xs font-bold text-slate-800 font-mono break-all min-w-0">{revealedPasswords[item.id] ? item.cardNumber : "•••• •••• •••• ••••"}</p>
+                    <div className="flex items-center space-x-2.5 ml-2 shrink-0">
+                      <button type="button" onClick={() => onToggleReveal(item.id)} className="text-slate-400 hover:text-blue-600 transition-colors cursor-pointer" title={revealedPasswords[item.id] ? t("隐藏") : t("显示")}>{revealedPasswords[item.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}</button>
+                      <button type="button" onClick={() => onCopy(item.cardNumber || "", t("卡号"))} className="text-slate-400 hover:text-blue-600 transition-colors cursor-pointer" title={t("复制")}><Copy className="w-3.5 h-3.5" /></button>
                     </div>
                   </div>
                 </div>
@@ -167,6 +168,7 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = ({
 
             {item.passwordHistory && item.passwordHistory.length > 0 && (
               <PasswordHistoryPanel
+                key={item.id}
                 history={item.passwordHistory}
                 onCopy={onCopy}
                 onRestore={onRestoreHistory}
@@ -209,9 +211,11 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = ({
                       <span>{t("🔇 已手动将该条目的风险设为忽略，全库评分已恢复。")}</span>
                     ) : (
                       <span>
-                        {item.strength === "weak" && t("当前密码字符复杂度较低，极易遭受穷举破译。")}
-                        {passMap[item.password || ""] && passMap[item.password || ""] > 1 && tf.reuseWarn(passMap[item.password || ""])}
-                        {KNOWN_COMPROMISED.has((item.password || "").toLowerCase()) && t("当前密码极易猜测且在公开泄漏凭证中极度高危。")}
+                        {[
+                          item.strength === "weak" ? t("当前密码字符复杂度较低，极易遭受穷举破译。") : "",
+                          passMap[item.password || ""] && passMap[item.password || ""] > 1 ? tf.reuseWarn(passMap[item.password || ""]) : "",
+                          KNOWN_COMPROMISED.has((item.password || "").toLowerCase()) ? t("当前密码极易猜测且在公开泄漏凭证中极度高危。") : "",
+                        ].filter(Boolean).join(" ")}
                       </span>
                     )}
                   </p>
@@ -236,7 +240,11 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = ({
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     {item.strength === "strong" && t("密码强度很高。")}
                     {item.strength === "medium" && t("基本符合安全合规，但建议加入特殊符号强化。")}
-                    {item.strength === "weak" && t("警告：密码强度极低，且检测到重复关联，极易遭受撞库。")}
+                    {item.strength === "weak" && (
+                      passMap[item.password || ""] > 1
+                        ? t("警告：密码强度极低，且检测到重复关联，极易遭受撞库。")
+                        : t("警告：密码强度极低，建议尽快更换为更复杂的随机密码。")
+                    )}
                   </p>
                 </div>
               </div>
@@ -419,6 +427,3 @@ const PasswordHistoryPanel: React.FC<{
     </div>
   );
 };
-
-/** 已知高风险密码（与 useSecurityAudit 中的列表保持一致） */
-const KNOWN_COMPROMISED = new Set(["password", "password123", "123456", "12345678", "qwerty", "admin", "letmein"]);

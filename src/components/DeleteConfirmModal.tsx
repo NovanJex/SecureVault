@@ -1,8 +1,8 @@
 // DeleteConfirmModal — 安全擦除 / 移入回收站 / 文件夹删除确认弹窗
 
-import React from "react";
+import React, { useEffect } from "react";
 import { ShieldAlert, Trash2 } from "lucide-react";
-import { t } from "../i18n";
+import { isZh, t } from "../i18n";
 
 export interface DeleteConfirmData {
   type: "item" | "folder";
@@ -20,9 +20,19 @@ export interface DeleteConfirmModalProps {
 
 export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({ data, onConfirm, onCancel }) => {
   const isTrash = data.type === "item" && data.mode !== "erase";
+  const quotedName = isZh ? `「${data.name}」` : `“${data.name}”`;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCancel();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onCancel]);
+
   return (
-  <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
-    <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-sm w-full shadow-2xl relative font-sans">
+  <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" onClick={onCancel}>
+    <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-sm w-full shadow-2xl relative font-sans" onClick={(e) => e.stopPropagation()}>
       <div className={`flex items-center space-x-2.5 mb-2 ${isTrash ? "text-slate-600" : "text-rose-600"}`}>
         {isTrash ? <Trash2 className="w-5 h-5 shrink-0" /> : <ShieldAlert className="w-5 h-5 shrink-0" />}
         <h3 className="text-sm font-bold">{isTrash ? t("移入回收站确认") : t("高强度安全擦除确认")}</h3>
@@ -31,16 +41,16 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({ data, on
         {data.type === "item" ? (
           isTrash ? (
             <>
-              {t("确定要将")} <strong className="text-slate-800">「{data.name}」</strong>{t("移入回收站吗？可在回收站中恢复或彻底删除。")}
+              {t("确定要将")} <strong className="text-slate-800">{quotedName}</strong>{isZh ? "" : " "}{t("移入回收站吗？可在回收站中恢复或彻底删除。")}
             </>
           ) : (
             <>
-              {t("确定要彻底")} <strong className="text-rose-600">{t("删除")}</strong> {t("密码凭证")} <strong className="text-slate-800">「{data.name}」</strong> {t("此操作不可撤销，无法恢复。")}
+              {t("确定要彻底")} <strong className="text-rose-600">{t("删除")}</strong> {t("密码凭证")} <strong className="text-slate-800">{quotedName}</strong> {t("此操作不可撤销，无法恢复。")}
             </>
           )
         ) : (
           <>
-            {t("确定要删除本地分类文件夹")} <strong className="text-slate-800">「{data.name}」</strong>{t("吗？删除后，其中的凭证条目将自动归为「默认」。")}
+            {t("确定要删除本地分类文件夹")} <strong className="text-slate-800">{quotedName}</strong>{isZh ? "" : " "}{t("吗？删除后，其中的凭证条目将自动归为「默认」。")}
           </>
         )}
       </p>

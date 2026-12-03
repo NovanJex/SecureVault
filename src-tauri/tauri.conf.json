@@ -1,7 +1,8 @@
 {
   "productName": "SecureVault",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "identifier": "com.securevault.desktop",
+  "mainBinaryName": "SecureVault",
   "build": {
     "beforeDevCommand": "npm run tauri:dev",
     "beforeBuildCommand": "npm run tauri:build",
@@ -22,11 +23,17 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; object-src 'none'; base-uri 'self'"
     }
   },
   "bundle": {
     "active": true,
+    "publisher": "SecureVault",
+    "copyright": "Copyright © 2026 SecureVault",
+    "homepage": "https://github.com/NovanJex/SecureVault",
+    "category": "Utility",
+    "shortDescription": "A secure, offline-first password manager built with Rust & Tauri.",
+    "longDescription": "SecureVault is a privacy-focused password manager for Windows, macOS and Linux. All credentials are stored in a local vault encrypted with AES-256-GCM; data stays on your device unless you explicitly enable WebDAV sync. It also supports TOTP codes, password auditing, KeePass (.kdbx) interoperability, encrypted backups and a browser extension.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

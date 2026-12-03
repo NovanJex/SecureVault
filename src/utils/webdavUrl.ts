@@ -8,16 +8,41 @@
  * - `https://host`（纯域名）→ `https://host/vault.enc`
  * - `.../vault.enc` → 原样返回
  */
+export function isValidWebdavUrl(url: string): boolean {
+  const u = url.trim();
+  if (!u) return false;
+  try {
+    const parsed = new URL(u);
+    if (parsed.protocol === "https:" && Boolean(parsed.hostname)) return true;
+    if (parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function normalizeWebdavUrl(url: string): string {
   const u = url.trim();
   if (!u) return "";
-  if (u.endsWith("/")) return `${u}vault.enc`;
-  const afterScheme = u.includes("://") ? u.split("://").slice(1).join("://") : u;
-  const idx = afterScheme.indexOf("/");
-  const lastSegment =
-    idx === -1
-      ? ""
-      : (afterScheme.slice(idx).replace(/\/+$/, "").split("/").pop() || "");
-  if (!lastSegment || !lastSegment.includes(".")) return `${u}/vault.enc`;
-  return u;
+  try {
+    const parsed = new URL(u);
+    const path = parsed.pathname;
+    if (!path || path === "/") {
+      parsed.pathname = "/vault.enc";
+      return parsed.toString();
+    }
+    if (path.endsWith("/")) {
+      parsed.pathname = `${path}vault.enc`;
+      return parsed.toString();
+    }
+    const lastSegment = path.split("/").pop() || "";
+    if (!lastSegment || !lastSegment.includes(".")) {
+      parsed.pathname = `${path}/vault.enc`;
+    }
+    return parsed.toString();
+  } catch {
+    return u;
+  }
 }

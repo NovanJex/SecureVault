@@ -2,20 +2,30 @@
 
 /**
  * 从任意输入提取 Base32 密钥：
- * - otpauth:// URI → 取 secret= 参数（并做百分号解码）
- * - 纯密钥文本 → 原样返回
- * - 含 :// 但无 secret= → undefined（无法识别的 URI，不当作密钥存储）
+ * - otpauth://totp/... URI → 取 secret= 参数（若带 encoder=steam 则保留 steam:// 前缀）
+ * - steam://<secret> URI → 保留 steam:// 前缀并归一化密钥
+ * - 纯密钥文本 → 归一化返回
+ * - 含 :// 但无法识别的 URI（如 otpauth://hotp/...）→ undefined
  */
 export function extractOtpSecret(raw: string): string | undefined {
   if (!raw) return undefined;
   const trimmed = raw.trim();
 
-  if (trimmed.startsWith("otpauth://")) {
+  if (/^steam:\/\//i.test(trimmed)) {
+    const norm = normalizeOtpSecret(trimmed.slice(8));
+    return norm ? `steam://${norm}` : undefined;
+  }
+
+  if (/^otpauth:\/\//i.test(trimmed)) {
+    if (/^otpauth:\/\/hotp\//i.test(trimmed)) return undefined; // 暂仅支持 TOTP
     const m = trimmed.match(/[?&]secret=([^&]+)/i);
     if (!m) return undefined; // URI 无 secret 参数 → 不存
     let value = m[1];
     try { value = decodeURIComponent(value); } catch { /* 非编码字符原样使用 */ }
-    return normalizeOtpSecret(value) || undefined;
+    const norm = normalizeOtpSecret(value);
+    if (!norm) return undefined;
+    const isSteam = /[?&]encoder=steam(?:&|$)/i.test(trimmed);
+    return isSteam ? `steam://${norm}` : norm;
   }
 
   if (trimmed.includes("://")) return undefined; // 其他协议 URI 不作为密钥

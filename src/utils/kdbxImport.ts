@@ -3,7 +3,7 @@
 
 import { VaultItem, ItemType } from "../types";
 import { ImportResult } from "./browserImport";
-import { secureRandomIndex } from "./vaultStorage";
+import { calculateStrength } from "../hooks/useSecurityAudit";
 import { extractOtpSecret } from "./otp";
 import { t, tf } from "../i18n";
 
@@ -69,7 +69,7 @@ function inferType(raw: KdbxRawItem): ItemType {
 // ============================================================
 
 function randId(): string {
-  return `kdbx-${Date.now()}-${secureRandomIndex(100000)}`;
+  return `kdbx-${crypto.randomUUID()}`;
 }
 
 /** 将 Rust 解析结果转换为可预览导入的 ImportResult */
@@ -112,10 +112,12 @@ export function convertKdbxPayload(payload: KdbxImportPayload): ImportResult {
     const otpSecret = extractOtpSecret(otpRaw);
     // otp 字段解析失败时**不丢弃**——保留进 customFields，避免静默数据丢失
     const OTP_KEYS = ["otp", "TOTP"];
-    const CARD_KEYS = ["卡号", "有效期", "CVV", "Expires", "CC Expiry"];
-    // 已映射为结构化属性 / 内部标记的字段不再重复保留在自定义字段中
-    const CONSUMED_KEYS = new Set(["SecureVaultType", ...CARD_KEYS]);
-    if (type === "card") CONSUMED_KEYS.add("持卡人");
+    const CARD_KEYS = ["持卡人", "卡号", "有效期", "CVV", "Expires", "CC Expiry"];
+    // 已映射为结构化属性 / 内部标记的字段不再重复保留在自定义字段中（仅按对应类型消费）
+    const CONSUMED_KEYS = new Set(["SecureVaultType"]);
+    if (type === "card") {
+      CARD_KEYS.forEach((k) => CONSUMED_KEYS.add(k));
+    }
     if (type === "identity") {
       ["姓名", "邮箱", "电话", "地址"].forEach((k) => CONSUMED_KEYS.add(k));
     }
@@ -139,7 +141,7 @@ export function convertKdbxPayload(payload: KdbxImportPayload): ImportResult {
       notes: raw.notes
         ? tf.kdbxNote(raw.notes)
         : tf.kdbxNoteEmpty(),
-      strength: raw.password ? "medium" : "weak",
+      strength: calculateStrength(raw.password),
       updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
       isFavorite: raw.favorite,
       ignoreSecurityWarning: false,

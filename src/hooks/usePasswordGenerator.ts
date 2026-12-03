@@ -51,23 +51,31 @@ export function usePasswordGenerator(): UsePasswordGeneratorReturn {
   });
   const generatorHistory = histories[genType];
 
-  /** 熵值计算：随机密码模式 */
+  const buildCharPools = useCallback((config: PasswordConfig): string[] => {
+    const rawPools: string[] = [];
+    if (config.useLowercase) rawPools.push("abcdefghijklmnopqrstuvwxyz");
+    if (config.useUppercase) rawPools.push("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+    if (config.useNumbers) rawPools.push("0123456789");
+    if (config.useSymbols) rawPools.push("!@#$%^&*()_+-=[]{}|;:,.<>?");
+    return rawPools
+      .map((p) => (config.excludeConfuse ? p.replace(/[il1o0OI|]/g, "") : p))
+      .filter((p) => p.length > 0);
+  }, []);
+
+  /** 熵值计算：随机密码模式（按实际可用字符池精确计算） */
   const calculateEntropy = useCallback((length: number, config: PasswordConfig) => {
-    let pool = 0;
-    if (config.useLowercase) pool += 26;
-    if (config.useUppercase) pool += 26;
-    if (config.useNumbers) pool += 10;
-    if (config.useSymbols) pool += 28;
+    const pool = buildCharPools(config).reduce((sum, s) => sum + s.length, 0);
     if (pool === 0) return 0;
     return Math.round(length * Math.log2(pool));
-  }, []);
+  }, [buildCharPools]);
 
-  /** 熵值计算：助记词短语模式（BIP39: log2(2048) = 11 bits/word） */
+  /** 熵值计算：助记词短语模式（BIP39: log2(2048) = 11 bits/word + 可选两位数 log2(90)） */
   const calculatePassphraseEntropy = useCallback((wordsCount: number) => {
-    return Math.round(wordsCount * 11);
-  }, []);
+    const extra = passphraseAddNumber ? Math.log2(90) : 0;
+    return Math.round(wordsCount * 11 + extra);
+  }, [passphraseAddNumber]);
 
-  /** 生成密码 — 使用 crypto.getRandomValues() */
+  /** 生成密码 — 使用 crypto.getRandomValues()，保证每种已选字符集至少出现 1 位 */
   const generatePassword = useCallback(() => {
     if (genType === "passphrase") {
       const words: string[] = [];
@@ -86,24 +94,27 @@ export function usePasswordGenerator(): UsePasswordGeneratorReturn {
       return;
     }
 
-    let chars = "";
-    if (genConfig.useLowercase) chars += "abcdefghijklmnopqrstuvwxyz";
-    if (genConfig.useUppercase) chars += "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    if (genConfig.useNumbers) chars += "0123456789";
-    if (genConfig.useSymbols) chars += "!@#$%^&*()_+-=[]{}|;:,.<>?";
+    const pools = buildCharPools(genConfig);
+    const allChars = pools.join("");
+    if (!allChars) { setGeneratedPass(""); return; }
 
-    if (genConfig.excludeConfuse) {
-      chars = chars.replace(/[il1o0O]/g, "");
+    const result: string[] = [];
+    // 先从每个启用的字符集各取 1 位（长度允许时）
+    for (const pool of pools) {
+      if (result.length < genConfig.length) {
+        result.push(pool[secureRandomIndex(pool.length)]);
+      }
     }
-
-    if (!chars) { setGeneratedPass(""); return; }
-
-    let password = "";
-    for (let i = 0; i < genConfig.length; i++) {
-      password += chars[secureRandomIndex(chars.length)];
+    while (result.length < genConfig.length) {
+      result.push(allChars[secureRandomIndex(allChars.length)]);
     }
-    setGeneratedPass(password);
-  }, [genType, genConfig, passphraseWords, passphraseSeparator, passphraseCapitalize, passphraseAddNumber]);
+    // Fisher-Yates 洗牌消除固定位置偏差
+    for (let i = result.length - 1; i > 0; i--) {
+      const j = secureRandomIndex(i + 1);
+      [result[i], result[j]] = [result[j], result[i]];
+    }
+    setGeneratedPass(result.join(""));
+  }, [genType, genConfig, buildCharPools, passphraseWords, passphraseSeparator, passphraseCapitalize, passphraseAddNumber]);
 
   /** 保存当前生成的密码到「当前模式」的历史缓存（上限 20 条，重复不追加） */
   const saveGeneratedToHistory = useCallback(() => {

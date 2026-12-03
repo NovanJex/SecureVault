@@ -81,6 +81,9 @@ export const BrowserImportPreview: React.FC<BrowserImportPreviewProps> = ({
     );
   }
 
+  const nonDups = items.filter(i => !i.title.includes(t(" (重复)"))).length;
+  const willImport = importStrategy === "skip-duplicates" ? nonDups : items.length;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
       <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-2xl w-full shadow-2xl max-h-[80vh] flex flex-col">
@@ -91,7 +94,7 @@ export const BrowserImportPreview: React.FC<BrowserImportPreviewProps> = ({
             <div>
               <h3 className="text-sm font-bold text-slate-800">{t("导入浏览器密码")}</h3>
               <p className="text-[10px] text-slate-400 mt-0.5">
-                {tf.detectedFormat(browserLabel[browserType])}
+                {tf.detectedFormat(browserLabel[browserType] ?? browserLabel.unknown)}
               </p>
             </div>
           </div>
@@ -104,32 +107,26 @@ export const BrowserImportPreview: React.FC<BrowserImportPreviewProps> = ({
         </div>
 
         {/* Summary: 可导入数量跟随策略 */}
-        {(() => {
-          const nonDups = items.filter(i => !i.title.includes(t(" (重复)"))).length;
-          const willImport = importStrategy === "skip-duplicates" ? nonDups : items.length;
-          return (
-            <div className="grid grid-cols-4 gap-3 mb-4">
-              <div className={`rounded-lg p-2.5 text-center ${importStrategy === "skip-duplicates" && duplicates > 0 ? "bg-emerald-50" : "bg-indigo-50"}`}>
-                <p className={`text-lg font-bold ${importStrategy === "skip-duplicates" && duplicates > 0 ? "text-emerald-700" : "text-indigo-700"}`}>{willImport}</p>
-                <p className={`text-[10px] ${importStrategy === "skip-duplicates" && duplicates > 0 ? "text-emerald-500" : "text-indigo-500"}`}>
-                  {importStrategy === "skip-duplicates" && duplicates > 0 ? t("将导入") : t("可导入")}
-                </p>
-              </div>
-              <div className="bg-slate-50 rounded-lg p-2.5 text-center">
-                <p className="text-lg font-bold text-slate-700">{total}</p>
-                <p className="text-[10px] text-slate-500">{t("总记录")}</p>
-              </div>
-              <div className="bg-amber-50 rounded-lg p-2.5 text-center">
-                <p className="text-lg font-bold text-amber-700">{duplicates}</p>
-                <p className="text-[10px] text-amber-500">{t("域名重复")}</p>
-              </div>
-              <div className="bg-slate-50 rounded-lg p-2.5 text-center">
-                <p className="text-lg font-bold text-slate-700">{existingCount}</p>
-                <p className="text-[10px] text-slate-500">{t("已有记录")}</p>
-              </div>
-            </div>
-          );
-        })()}
+        <div className="grid grid-cols-4 gap-3 mb-4">
+          <div className={`rounded-lg p-2.5 text-center ${importStrategy === "skip-duplicates" && duplicates > 0 ? "bg-emerald-50" : "bg-indigo-50"}`}>
+            <p className={`text-lg font-bold ${importStrategy === "skip-duplicates" && duplicates > 0 ? "text-emerald-700" : "text-indigo-700"}`}>{willImport}</p>
+            <p className={`text-[10px] ${importStrategy === "skip-duplicates" && duplicates > 0 ? "text-emerald-500" : "text-indigo-500"}`}>
+              {importStrategy === "skip-duplicates" && duplicates > 0 ? t("将导入") : t("可导入")}
+            </p>
+          </div>
+          <div className="bg-slate-50 rounded-lg p-2.5 text-center">
+            <p className="text-lg font-bold text-slate-700">{total}</p>
+            <p className="text-[10px] text-slate-500">{t("总记录")}</p>
+          </div>
+          <div className="bg-amber-50 rounded-lg p-2.5 text-center">
+            <p className="text-lg font-bold text-amber-700">{duplicates}</p>
+            <p className="text-[10px] text-amber-500">{t("域名重复")}</p>
+          </div>
+          <div className="bg-slate-50 rounded-lg p-2.5 text-center">
+            <p className="text-lg font-bold text-slate-700">{existingCount}</p>
+            <p className="text-[10px] text-slate-500">{t("已有记录")}</p>
+          </div>
+        </div>
 
         {/* 固定表头 */}
         <table className="w-full text-left text-[11px] table-fixed rounded-t-lg overflow-hidden border border-slate-200 border-b-0 shrink-0">
@@ -233,10 +230,11 @@ export const BrowserImportPreview: React.FC<BrowserImportPreviewProps> = ({
             </button>
             <button
               onClick={onConfirm}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors shadow-sm cursor-pointer flex items-center space-x-1.5"
+              disabled={willImport === 0}
+              className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors shadow-sm cursor-pointer flex items-center space-x-1.5"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>{tf.confirmImport(items.length)}</span>
+              <span>{tf.confirmImport(willImport)}</span>
             </button>
           </div>
         </div>

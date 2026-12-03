@@ -1,8 +1,10 @@
 [package]
 name = "secure-vault-desktop"
-version = "0.1.0"
+version = "1.8.2"
 description = "A highly secure, offline-first personal credentials manager built with Rust & Tauri"
-authors = ["SecureVault Team"]
+authors = ["SecureVault Team <NovanJex@gmail.com>"]
+license = "MIT"
+repository = "https://github.com/NovanJex/SecureVault"
 edition = "2021"
 
 [build-dependencies]

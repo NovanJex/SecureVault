@@ -91,6 +91,7 @@ export function useWebDavSync({
 }: UseWebDavSyncOptions): WebDavSyncState {
   const [loading, setLoading] = useState(true);
   const [hasSavedPassword, setHasSavedPassword] = useState(false);
+  const [savedConfig, setSavedConfig] = useState<{ url: string; username: string } | null>(null);
   const [form, setForm] = useState({ url: "", username: "", password: "" });
   const [busy, setBusy] = useState(false);
   const [autoSync, setAutoSync] = useState<boolean>(() => readAutoSync());
@@ -109,6 +110,7 @@ export function useWebDavSync({
         const cfg = await getWebdavConfig();
         if (cfg) {
           setForm((f) => ({ ...f, url: cfg.url, username: cfg.username }));
+          setSavedConfig({ url: cfg.url, username: cfg.username });
           setHasSavedPassword(!!cfg.passwordEnc);
         }
         const snap = readSnapshot();
@@ -121,7 +123,7 @@ export function useWebDavSync({
     })();
   }, []);
 
-  const configured = hasSavedPassword && form.url.trim().length > 0;
+  const configured = hasSavedPassword && Boolean(savedConfig?.url);
 
   /** 取当前生效的密码：表单填写优先，否则解密已保存的密文 */
   const resolvePassword = useCallback(async (): Promise<string> => {
@@ -136,9 +138,20 @@ export function useWebDavSync({
   const applyDownload = useCallback(async (content: string, serverKey: string) => {
     const colonIdx = content.indexOf(":");
     if (colonIdx === -1) throw new Error(t("服务器文件格式无效"));
+    const remoteSalt = content.substring(0, colonIdx);
     const ciphertext = content.substring(colonIdx + 1);
     if (!masterKey) throw new Error(t("保险箱未解锁，无法验证下载数据"));
-    await decryptVault(ciphertext, masterKey);
+    try {
+      await decryptVault(ciphertext, masterKey);
+    } catch (err) {
+      const localRaw = await loadSecureVaultFile().catch(() => "");
+      const localColon = localRaw.indexOf(":");
+      const localSalt = localColon !== -1 ? localRaw.substring(0, localColon) : "";
+      if (localSalt && remoteSalt && localSalt !== remoteSalt) {
+        throw new Error(t("远端保险箱使用了不同的密钥盐（可能在其他设备重置或修改过主密码），无法直接解密，请通过备份对齐主密码"));
+      }
+      throw err;
+    }
     await saveSecureVaultFile(content);
     const hash = await computeSha256(content);
     writeSnapshot({ serverKey, localHash: hash, syncedAt: new Date().toISOString() });
@@ -190,6 +203,7 @@ export function useWebDavSync({
       const normalized = normalizeWebdavUrl(form.url);
       await saveWebdavConfig(normalized, form.username, enc);
       setHasSavedPassword(true);
+      setSavedConfig({ url: normalized, username: form.username });
       setForm((f) => ({ ...f, url: normalized, password: "" }));
       showToast?.(t("配置已保存"));
     } catch (e) {
@@ -284,6 +298,7 @@ export function useWebDavSync({
         /* ignore */
       }
       setForm({ url: "", username: "", password: "" });
+      setSavedConfig(null);
       setHasSavedPassword(false);
       setLastSyncedAt("");
       showToast?.(t("已断开 WebDAV 同步"));
@@ -306,19 +321,27 @@ export function useWebDavSync({
     });
   }, []);
 
+  /** 仅使用已保存的凭据解密密码（供后台自动同步调用，避免受表单编辑态干扰） */
+  const resolveSavedPassword = useCallback(async (): Promise<string> => {
+    if (!masterKey) throw new Error(t("保险箱未解锁，无法读取同步凭据"));
+    const cfg = await getWebdavConfig();
+    if (!cfg?.passwordEnc) throw new Error(t("请填写服务器地址、用户名和密码"));
+    return await decryptVault(cfg.passwordEnc, masterKey);
+  }, [masterKey]);
+
   // ---------- 自动同步：解锁后静默检查 ----------
   useEffect(() => {
     if (!isLocked) readyRef.current = false; // 每次解锁重新武装
   }, [isLocked]);
 
   useEffect(() => {
-    if (isLocked || !masterKey || !autoSync || !hasSavedPassword || !form.url.trim()) return;
+    if (isLocked || !masterKey || !autoSync || !hasSavedPassword || !savedConfig?.url) return;
+    const { url, username } = savedConfig;
     const timer = setTimeout(async () => {
       if (inFlightRef.current) return;
       inFlightRef.current = true;
       try {
-        const password = await resolvePassword();
-        const { url, username } = form;
+        const password = await resolveSavedPassword();
         const localRaw = await loadSecureVaultFile();
         if (!localRaw) return;
         const localHash = await computeSha256(localRaw);
@@ -348,19 +371,19 @@ export function useWebDavSync({
       }
     }, 800);
     return () => clearTimeout(timer);
-  }, [isLocked, masterKey, autoSync, hasSavedPassword, form.url, form.username, resolvePassword, uploadLocal, applyDownload]);
+  }, [isLocked, masterKey, autoSync, hasSavedPassword, savedConfig, resolveSavedPassword, uploadLocal, applyDownload]);
 
   // ---------- 自动同步：本地保存后防抖 2s 上传 ----------
   useEffect(() => {
-    if (isLocked || !masterKey || !autoSync || !hasSavedPassword || !form.url.trim()) return;
+    if (isLocked || !masterKey || !autoSync || !hasSavedPassword || !savedConfig?.url) return;
     if (!readyRef.current) return; // 解锁后的初次加载不触发
     if (vaultItems.length === 0 && folders.length === 0) return;
+    const { url, username } = savedConfig;
     const timer = setTimeout(async () => {
       if (inFlightRef.current) return;
       inFlightRef.current = true;
       try {
-        const password = await resolvePassword();
-        const { url, username } = form;
+        const password = await resolveSavedPassword();
         const localRaw = await loadSecureVaultFile();
         if (!localRaw) return;
         const localHash = await computeSha256(localRaw);
@@ -382,7 +405,7 @@ export function useWebDavSync({
       }
     }, 2000);
     return () => clearTimeout(timer);
-  }, [vaultItems, folders, isLocked, masterKey, autoSync, hasSavedPassword, form.url, form.username, resolvePassword, uploadLocal, showToast]);
+  }, [vaultItems, folders, isLocked, masterKey, autoSync, hasSavedPassword, savedConfig, resolveSavedPassword, uploadLocal, showToast]);
 
   return useMemo<WebDavSyncState>(() => ({
     loading,

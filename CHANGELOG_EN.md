@@ -4,6 +4,59 @@ English release notes. Only versions with English notes are listed here (startin
 
 ---
 
+## v1.8.2 (2026-12-03)
+
+### 🔧 Fixed
+
+**Vault data integrity**
+- Always read the latest vault.enc from disk when unlocking or changing the master password, preventing rollback to stale in-memory ciphertext
+- No longer treat vault read/parse errors as “first launch”, preventing accidental creation of a new vault over the existing file
+- Atomic saves now use a unique temp file + fsync and clean up on failure; pending changes are flushed before locking
+- Re-encrypt WebDAV credentials with the new master key after a password change
+- JSON backup import now verifies SHA-256 and payload structure; legacy unencrypted backups are validated before overwrite; PBKDF2 backups now derive with the declared KDF
+
+**WebDAV / sync**
+- Hardened URL validation to reject forged hosts such as `http://localhost.evil.com`; frontend preview aligned
+- Auto-sync uses only saved URL/credentials instead of unsaved form values
+- Clear error when the remote vault salt differs (master password reset/changed on another device)
+
+**Browser extension**
+- Removed `web_accessible_resources` so web pages can no longer access the encrypted backup
+- Added sender validation so only the extension’s own pages can issue privileged messages
+- Fixed domain matching false positives, event-binding scope and HTML escaping; trash items are filtered out
+
+**Passwords / audit / dates**
+- Audit now calculates strength live, honors ignored items, uses the full compromised-password list, and only counts entries with passwords for aging
+- Generator guarantees at least one character from each selected pool, fixes entropy/confusable pools, and shuffles with Fisher–Yates
+- Reject invalid dates such as 2026-02-30; expiry is evaluated at local 23:59:59.999
+
+**Import**
+- Preserve leading/trailing spaces in passwords and notes on browser/KeePass import
+- Complete Bitwarden CSV/JSON mapping for cards, identities, folders and TOTP; non-login items are no longer dropped
+- Keep card fields on non-card KDBX items instead of consuming them as custom fields
+- Use `crypto.randomUUID()` for imported item IDs
+
+### ✨ Improved
+
+- Master-key derivation and KDBX import/export run on background threads, so create/unlock/password-change/import/export no longer freeze the UI
+- Auto-lock activity detection throttled to 1s and stale-closure fixed
+- Viewing an item no longer marks it as recently used or triggers re-encryption/WebDAV upload; copying still updates usage
+- Remember the last selected KDF across launches
+- Delete/import-password/backup-restore/About dialogs support Escape and backdrop close (blocked while busy); date picker closes on Escape/scroll/resize
+- WebDAV password show/hide, localized placeholders, sync status visible on narrow screens
+- Denser settings layout; long titles/passwords/card numbers truncate or wrap; extension hub copies use the 15-second clipboard clear
+- Removed remote Google Fonts; uses system font fallbacks (offline-friendly, fewer external requests)
+
+### 🔨 Optimized
+
+- Tightened CSP (no external scripts/objects; inline styles and data/blob images remain allowed)
+- Removed unnecessary localhost remote capability; external links restricted to http/https
+- KDBX export now protects CVV and TOTP fields with Protected encryption; Steam Guard exports standard `encoder=steam` otpauth URIs
+- Clipboard clears once after 15 seconds and immediately on lock; locking wipes all sensitive form/dialog/generator state
+- Completed installer metadata: publisher SecureVault, Copyright © 2026 SecureVault, homepage, Utility category, descriptions, MIT license; main binary renamed SecureVault
+
+---
+
 ## v1.8.1 (2026-12-03)
 
 ### 🆕 New

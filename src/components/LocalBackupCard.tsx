@@ -20,17 +20,17 @@ export default function LocalBackupCard() {
   return (
     <div className="p-4 sm:px-5 flex items-center justify-between gap-4">
       <div className="flex items-center gap-3 min-w-0">
-        <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+        <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
           <HardDrive className="w-4 h-4" />
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <p className="text-sm font-semibold text-slate-900">{t("本地自动备份")}</p>
-            <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-600 text-xs font-semibold">
+            <p className="text-xs font-bold text-slate-900">{t("本地自动备份")}</p>
+            <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 text-[10px] font-semibold">
               {backupCount === null ? "…" : tf.backupKept(backupCount)}
             </span>
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-[11px] text-slate-500 mt-0.5">
             {t("每次保存时自动保留最近 5 份备份（间隔至少 10 分钟），用于误操作或文件损坏时恢复。")}
           </p>
         </div>
@@ -38,7 +38,7 @@ export default function LocalBackupCard() {
       <button
         type="button"
         onClick={() => setBackupModalOpen(true)}
-        className="shrink-0 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
+        className="shrink-0 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
       >
         {t("查看备份")}
       </button>

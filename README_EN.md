@@ -5,7 +5,7 @@
 <h1 align="center">SecureVault</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.8.1-blue.svg" alt="version" />
+  <img src="https://img.shields.io/badge/version-1.8.2-blue.svg" alt="version" />
   <img src="https://img.shields.io/badge/Tauri-v2-FFC131?logo=tauri" alt="Tauri" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React" />
   <img src="https://img.shields.io/badge/Rust-🦀-orange?logo=rust" alt="Rust" />
@@ -245,6 +245,7 @@ Output: `src-tauri/target/release/bundle/nsis/` (Windows NSIS installer).
 
 | Version | Date | Notes |
 | --- | --- | --- |
+| `v1.8.2` | 2026-12-03 | Security hardening and data-integrity fixes, import compatibility, background-thread and UX improvements; completed package metadata |
 | `v1.8.1` | 2026-12-03 | Redesigned settings center and About dialog, WebDAV UX improvements, new create/unlock/splash screens, per-mode generator history, Steam Guard codes, KeePass field fidelity |
 | `v1.8.0` | 2026-11-11 | WebDAV in-app sync, local auto backups, password aging; removed custom data directory (replaced by WebDAV sync) |
 | `v1.7.1` | 2026-11-04 | In-app update dialog, startup update check with NEW badge, up-to-date dialog, leaner release assets, README screenshots |
@@ -277,7 +278,7 @@ Issues and pull requests are welcome. For major changes, please open an issue fi
 
 ## 📄 License
 
-[MIT License](LICENSE) © 2024 SecureVault — free to use, modify, and distribute.
+[MIT License](LICENSE) © 2026 SecureVault — free to use, modify, and distribute.
 
 ---
 

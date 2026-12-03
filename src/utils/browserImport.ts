@@ -2,7 +2,7 @@
 // 支持 Chrome / Edge / Firefox / 1Password / LastPass / Bitwarden / Safari 格式
 
 import { VaultItem, ItemType } from "../types";
-import { secureRandomIndex } from "./vaultStorage";
+import { calculateStrength } from "../hooks/useSecurityAudit";
 import { extractOtpSecret } from "./otp";
 import { t, tf } from "../i18n";
 
@@ -50,19 +50,19 @@ function parseCsv(text: string): string[][] {
         currentField += ch;
       }
     } else {
-      if (ch === '"') {
+      if (ch === '"' && currentField.length === 0) {
         inQuotes = true;
       } else if (ch === ",") {
-        currentRow.push(currentField.trim());
+        currentRow.push(currentField);
         currentField = "";
       } else if (ch === "\n" || (ch === "\r" && next === "\n")) {
-        currentRow.push(currentField.trim());
-        if (currentRow.some(f => f)) rows.push(currentRow);
+        currentRow.push(currentField);
+        if (currentRow.some(f => f.trim())) rows.push(currentRow);
         currentRow = []; currentField = "";
         if (ch === "\r") i++;
       } else if (ch === "\r") {
-        currentRow.push(currentField.trim());
-        if (currentRow.some(f => f)) rows.push(currentRow);
+        currentRow.push(currentField);
+        if (currentRow.some(f => f.trim())) rows.push(currentRow);
         currentRow = []; currentField = "";
       } else {
         currentField += ch;
@@ -70,8 +70,8 @@ function parseCsv(text: string): string[][] {
     }
   }
 
-  currentRow.push(currentField.trim());
-  if (currentRow.some(f => f)) rows.push(currentRow);
+  currentRow.push(currentField);
+  if (currentRow.some(f => f.trim())) rows.push(currentRow);
 
   return rows;
 }
@@ -80,48 +80,34 @@ function parseCsv(text: string): string[][] {
 // 工具函数
 // ============================================================
 
-function domainFromUrl(url: string): string {
+function getDomain(url: string): string {
+  const trimmed = (url || "").trim();
+  if (!trimmed) return "";
   try {
-    const u = new URL(url.startsWith("http") ? url : "https://" + url);
-    return u.hostname.replace("www.", "");
+    const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : "https://" + trimmed;
+    return new URL(candidate).hostname.replace(/^www\./i, "");
   } catch {
-    return url || t("未知网站");
+    return trimmed;
   }
 }
 
+function domainFromUrl(url: string): string {
+  return getDomain(url) || t("未知网站");
+}
+
 function randId(): string {
-  return `import-${Date.now()}-${secureRandomIndex(100000)}`;
+  return `import-${crypto.randomUUID()}`;
 }
 
-function getDomain(url: string): string {
-  try {
-    return new URL(url.startsWith("http") ? url : "https://" + url).hostname.replace("www.", "");
-  } catch { return url; }
-}
-
-/** 行内 field getter */
+/** 行内 field getter（preserveSpace=true 时保留密码/备注首尾空格） */
 function makeGetter(row: string[], headers: string[]) {
-  return (name: string): string => {
+  return (name: string, preserveSpace = false): string => {
     const idx = headers.findIndex(h => h.toLowerCase() === name.toLowerCase());
-    return idx >= 0 ? row[idx] : "";
+    if (idx < 0) return "";
+    const val = row[idx] ?? "";
+    return preserveSpace ? val : val.trim();
   };
 }
-
-// ============================================================
-// 来源类型标签
-// ============================================================
-
-const sourceLabel: Record<BrowserType, string> = {
-  chrome: "Chrome/Edge",
-  firefox: "Firefox",
-  "1password": "1Password",
-  lastpass: "LastPass",
-  "bitwarden-csv": "Bitwarden",
-  "bitwarden-json": "Bitwarden",
-  safari: "Safari",
-  kdbx: "KeePass",
-  unknown: t("未知来源"),
-};
 
 // ============================================================
 // 类型检测（按特异性从高到低）
@@ -167,15 +153,15 @@ function detectBrowserType(headers: string[]): BrowserType {
 
 function mapChromeRow(row: string[], headers: string[]): VaultItem | null {
   const get = makeGetter(row, headers);
-  const url = get("url"), username = get("username"), password = get("password");
+  const url = get("url"), username = get("username"), password = get("password", true);
   const title = get("name") || domainFromUrl(url);
   if (!url && !username && !password) return null;
-  const csvNote = get("note");
+  const csvNote = get("note", true);
   return {
     id: randId(), type: "login", title: title || domainFromUrl(url),
     folder: t("浏览器导入"), url, username, password,
     notes: csvNote ? tf.importFrom("Chrome/Edge", csvNote) : tf.importFrom("Chrome/Edge"),
-    strength: password ? "medium" : "weak",
+    strength: calculateStrength(password),
     updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
     isFavorite: false, ignoreSecurityWarning: false,
   };
@@ -183,13 +169,13 @@ function mapChromeRow(row: string[], headers: string[]): VaultItem | null {
 
 function mapFirefoxRow(row: string[], headers: string[]): VaultItem | null {
   const get = makeGetter(row, headers);
-  const url = get("url"), username = get("username"), password = get("password");
+  const url = get("url"), username = get("username"), password = get("password", true);
   if (!url && !username && !password) return null;
   return {
     id: randId(), type: "login", title: domainFromUrl(url),
     folder: t("浏览器导入"), url, username, password,
     notes: tf.importFrom("Firefox"),
-    strength: password ? "medium" : "weak",
+    strength: calculateStrength(password),
     updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
     isFavorite: false, ignoreSecurityWarning: false,
   };
@@ -197,15 +183,15 @@ function mapFirefoxRow(row: string[], headers: string[]): VaultItem | null {
 
 function map1PasswordRow(row: string[], headers: string[]): VaultItem | null {
   const get = makeGetter(row, headers);
-  const url = get("url"), username = get("username"), password = get("password");
+  const url = get("url"), username = get("username"), password = get("password", true);
   const title = get("title") || domainFromUrl(url);
   if (!url && !username && !password) return null;
-  const csvNote = get("notes");
+  const csvNote = get("notes", true);
   return {
     id: randId(), type: "login", title,
     folder: t("1Password 导入"), url, username, password,
     notes: csvNote ? tf.importFrom("1Password", csvNote) : tf.importFrom("1Password"),
-    strength: password ? "medium" : "weak",
+    strength: calculateStrength(password),
     updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
     isFavorite: false, ignoreSecurityWarning: false,
   };
@@ -213,15 +199,15 @@ function map1PasswordRow(row: string[], headers: string[]): VaultItem | null {
 
 function mapSafariRow(row: string[], headers: string[]): VaultItem | null {
   const get = makeGetter(row, headers);
-  const url = get("url"), username = get("username"), password = get("password");
+  const url = get("url"), username = get("username"), password = get("password", true);
   const title = get("title") || domainFromUrl(url);
   if (!url && !username && !password) return null;
-  const csvNote = get("notes");
+  const csvNote = get("notes", true);
   return {
     id: randId(), type: "login", title,
     folder: t("Safari 导入"), url, username, password,
     notes: csvNote ? tf.importFrom("Safari", csvNote) : tf.importFrom("Safari"),
-    strength: password ? "medium" : "weak",
+    strength: calculateStrength(password),
     updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
     isFavorite: false, ignoreSecurityWarning: false,
   };
@@ -229,17 +215,17 @@ function mapSafariRow(row: string[], headers: string[]): VaultItem | null {
 
 function mapLastPassRow(row: string[], headers: string[]): VaultItem | null {
   const get = makeGetter(row, headers);
-  const url = get("url"), username = get("username"), password = get("password");
+  const url = get("url"), username = get("username"), password = get("password", true);
   const title = get("name") || get("title") || domainFromUrl(url);
   if (!url && !username && !password) return null;
-  const extra = get("extra");
+  const extra = get("extra", true);
   const grouping = get("grouping");
   const folder = grouping || t("LastPass 导入");
   return {
     id: randId(), type: "login", title,
     folder, url, username, password,
     notes: extra ? tf.lastPassNote(extra) : tf.importFrom("LastPass"),
-    strength: password ? "medium" : "weak",
+    strength: calculateStrength(password),
     updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
     isFavorite: get("fav") === "1" || get("fav") === "true",
     ignoreSecurityWarning: false,
@@ -248,27 +234,36 @@ function mapLastPassRow(row: string[], headers: string[]): VaultItem | null {
 
 function mapBitwardenCsvRow(row: string[], headers: string[]): VaultItem | null {
   const get = makeGetter(row, headers);
-  const url = get("login_uri"), username = get("login_username"), password = get("login_password");
-  const title = get("name") || domainFromUrl(url);
-  if (!url && !username && !password) return null;
-
-  const bwType = get("type");
+  const bwType = get("type").toLowerCase();
   const typeMap: Record<string, ItemType> = { note: "note", card: "card", identity: "identity" };
   const itemType: ItemType = typeMap[bwType] || "login";
 
+  const url = get("login_uri"), username = get("login_username"), password = get("login_password", true);
+  const name = get("name");
+  const bwNotes = get("notes", true);
+  const title = name || domainFromUrl(url);
+
+  // 登录类要求至少有 url/username/password 之一；非登录类（备忘/卡券/身份）只要有名称或备注即保留
+  if (itemType === "login") {
+    if (!url && !username && !password) return null;
+  } else {
+    if (!name && !bwNotes) return null;
+  }
+
   const folder = get("folder") || t("Bitwarden 导入");
   const isFavorite = get("favorite") === "1" || get("favorite") === "true";
-  const bwNotes = get("notes");
+  const otpSecret = extractOtpSecret(get("login_totp"));
 
   return {
     id: randId(), type: itemType, title,
     folder, url, username, password,
     notes: bwNotes ? tf.importFrom("Bitwarden", bwNotes) : tf.importFrom("Bitwarden"),
-    strength: password ? "medium" : "weak",
+    strength: calculateStrength(password),
     updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
     isFavorite, ignoreSecurityWarning: false,
-    ...(itemType === "card" ? { cardName: get("name"), cardNumber: get("login_username") } : {}),
-    ...(itemType === "identity" ? { identityName: get("name"), identityEmail: get("login_username") } : {}),
+    ...(otpSecret ? { otpSecret } : {}),
+    ...(itemType === "card" ? { cardName: name } : {}),
+    ...(itemType === "identity" ? { identityName: name } : {}),
   };
 }
 
@@ -285,36 +280,71 @@ function importBitwardenJson(jsonText: string): ImportResult {
     return { items: [], total: 0, skipped: 0, browserType: "bitwarden-json", folderNames: [] };
   }
 
+  // 解析 Bitwarden 顶层 folders 映射（folderId -> folderName）
+  const rawFolders: any[] = data?.folders || data?.data?.folders || [];
+  const folderIdMap = new Map<string, string>();
+  if (Array.isArray(rawFolders)) {
+    for (const f of rawFolders) {
+      if (f?.id && f?.name) folderIdMap.set(String(f.id), String(f.name));
+    }
+  }
+
   const typeMap: Record<number, ItemType> = { 1: "login", 2: "note", 3: "card", 4: "identity" };
   const items: VaultItem[] = [];
   const folderSet = new Set<string>();
 
   for (const item of rawItems) {
+    const itemType: ItemType = typeMap[item.type] || "login";
     const login = item.login || {};
+    const card = item.card || {};
+    const identity = item.identity || {};
     const url = login.uris?.[0]?.uri || item.login_uri || "";
     const username = login.username || item.login_username || "";
     const password = login.password || item.login_password || "";
     const title = item.name || domainFromUrl(url);
-    if (!url && !username && !password) continue;
 
-    const itemType = typeMap[item.type] || "login";
-    const folder = item.folder || item.folderName || item.collectionIds?.[0] || t("Bitwarden 导入");
+    if (itemType === "login") {
+      if (!url && !username && !password) continue;
+    } else if (itemType === "card") {
+      if (!item.name && !card.number && !item.notes) continue;
+    } else if (itemType === "identity") {
+      if (!item.name && !identity.email && !identity.firstName && !item.notes) continue;
+    } else {
+      if (!item.name && !item.notes) continue;
+    }
+
+    const mappedFolder = item.folderId ? folderIdMap.get(String(item.folderId)) : undefined;
+    const folder = mappedFolder || item.folder || item.folderName || t("Bitwarden 导入");
     folderSet.add(folder);
 
     // TOTP：Bitwarden 的 login.totp（可能是 otpauth:// URI 或裸 Base32 密钥）
     const otpSecret = extractOtpSecret(login.totp || "");
 
+    const cardExpiry = [card.expMonth, card.expYear].filter(Boolean).join("/");
+    const identityFullName = [identity.firstName, identity.middleName, identity.lastName].filter(Boolean).join(" ") || item.name || "";
+    const identityAddr = [identity.address1, identity.address2, identity.city, identity.state, identity.postalCode, identity.country].filter(Boolean).join(", ");
+
     items.push({
       id: randId(), type: itemType, title,
       folder, url, username, password,
       notes: item.notes ? tf.importFrom("Bitwarden", item.notes) : tf.importFrom("Bitwarden"),
-      strength: password ? "medium" : "weak",
+      strength: calculateStrength(password),
       updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
       isFavorite: !!item.favorite,
       ignoreSecurityWarning: false,
       ...(otpSecret ? { otpSecret } : {}),
-      ...(itemType === "card" ? { cardName: item.name, cardNumber: login.username } : {}),
-      ...(itemType === "identity" ? { identityName: item.name, identityEmail: login.username } : {}),
+      ...(itemType === "card" ? {
+        cardName: card.cardholderName || item.name || "",
+        cardNumber: card.number || "",
+        cardExpiry,
+        cardCvv: card.code || "",
+      } : {}),
+      ...(itemType === "identity" ? {
+        identityName: identityFullName,
+        identityEmail: identity.email || "",
+        identityPhone: identity.phone || "",
+        identityAddress: identityAddr,
+      } : {}),
     });
   }
 
@@ -342,7 +372,7 @@ export function importBrowserCsv(csvText: string): ImportResult {
     return { items: [], total: 0, skipped: 0, browserType: "unknown", folderNames: [] };
   }
 
-  const headers = rows[0];
+  const headers = rows[0].map(h => h.trim());
   const browserType = detectBrowserType(headers);
   if (browserType === "unknown") {
     return { items: [], total: 0, skipped: 0, browserType: "unknown", folderNames: [] };

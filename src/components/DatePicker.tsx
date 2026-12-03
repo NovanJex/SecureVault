@@ -2,7 +2,7 @@
 // 值格式: "YYYY-MM-DD"（空字符串表示未设置）
 // 三级视图：日期网格 → 点击标题进入月选择 → 点击年份进入年选择
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { formatDateCn } from "../utils/dateUtils";
 import { t, tf, WEEKDAYS, MONTHS } from "../i18n";
@@ -16,8 +16,31 @@ export const DatePicker: React.FC<DatePickerProps> = ({ value, onChange }) => {
   const [open, setOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"date" | "month" | "year">("date");
   const btnRef = React.useRef<HTMLDivElement>(null);
-  // 弹层 fixed 定位（相对视口，避免被滚动容器裁剪）；top 根据下方空间自适应
-  const [anchor, setAnchor] = useState<{ top: number; left: number } | null>(null);
+  const popoverRef = React.useRef<HTMLDivElement>(null);
+  // 弹层 fixed 定位（相对视口，避免被滚动容器裁剪）；向上展开时锚定 bottom，紧贴输入框上沿
+  const [anchor, setAnchor] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const onResize = () => setOpen(false);
+    const onScroll = (e: Event) => {
+      if (popoverRef.current && e.target instanceof Node && popoverRef.current.contains(e.target)) {
+        return;
+      }
+      setOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", onResize);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [open]);
 
   const today = new Date();
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
@@ -37,13 +60,17 @@ export const DatePicker: React.FC<DatePickerProps> = ({ value, onChange }) => {
       setViewMonth(today.getMonth());
     }
     setViewMode("date");
-    // 测量触发按钮位置：下方空间不足 340px 时向上展开（弹层高约 300px）
+    // 测量触发按钮位置：下方空间不足且上方空间更充裕时向上展开（使用 bottom 锚定，紧贴输入框上沿无悬空）
     const rect = btnRef.current?.getBoundingClientRect();
     if (rect) {
       const spaceBelow = window.innerHeight - rect.bottom;
-      const top = spaceBelow < 340 ? Math.max(8, rect.top - 308) : rect.bottom + 4;
+      const openUpward = spaceBelow < 300 && rect.top > spaceBelow;
       const left = Math.min(rect.left, Math.max(8, window.innerWidth - 264));
-      setAnchor({ top, left });
+      if (openUpward) {
+        setAnchor({ bottom: Math.max(8, window.innerHeight - rect.top + 4), left });
+      } else {
+        setAnchor({ top: rect.bottom + 4, left });
+      }
     }
     setOpen(true);
   };
@@ -127,8 +154,8 @@ export const DatePicker: React.FC<DatePickerProps> = ({ value, onChange }) => {
       {open && anchor && (
         <>
           <div className="fixed inset-0 z-40 cursor-default" onClick={() => setOpen(false)} />
-          <div className="fixed bg-white border border-slate-200/90 rounded-lg shadow-lg p-2.5 z-50 w-64"
-            style={{ top: anchor.top, left: anchor.left }}>
+          <div ref={popoverRef} className="fixed bg-white border border-slate-200/90 rounded-lg shadow-lg p-2.5 z-50 w-64"
+            style={{ top: anchor.top, bottom: anchor.bottom, left: anchor.left }}>
             {/* 标题导航 */}
             <div className="flex items-center justify-between mb-2">
               <button type="button" onClick={navPrev}

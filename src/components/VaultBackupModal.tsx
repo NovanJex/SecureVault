@@ -28,17 +28,34 @@ export default function VaultBackupModal({ open, onClose }: VaultBackupModalProp
   const [backups, setBackups] = useState<VaultBackupInfo[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const [statusType, setStatusType] = useState<"success" | "error">("error");
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     setStatus("");
+    setBusy(false);
     setBackups(null);
     listVaultBackups()
-      .then(setBackups)
-      .catch(() => setBackups([]));
+      .then((list) => { if (!cancelled) setBackups(list); })
+      .catch(() => { if (!cancelled) setBackups([]); });
+    return () => { cancelled = true; };
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, busy, onClose]);
+
   if (!open) return null;
+
+  const safeClose = () => {
+    if (!busy) onClose();
+  };
 
   const handleRestore = async (name: string) => {
     if (!window.confirm(t("确定要恢复此备份吗？当前数据会先自动备份一份，应用随后重新加载。"))) return;
@@ -46,16 +63,18 @@ export default function VaultBackupModal({ open, onClose }: VaultBackupModalProp
     setStatus("");
     try {
       await restoreVaultBackup(name);
+      setStatusType("success");
       setStatus(t("已恢复备份，应用将重新加载。"));
       setTimeout(() => window.location.reload(), 1200);
     } catch (e) {
+      setStatusType("error");
       setStatus(t("❌ 恢复备份失败: ") + localizeError(e));
       setBusy(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={safeClose}>
       <div
         className="bg-white rounded-2xl shadow-2xl w-full max-w-lg flex flex-col overflow-hidden font-sans"
         onClick={(e) => e.stopPropagation()}
@@ -72,8 +91,9 @@ export default function VaultBackupModal({ open, onClose }: VaultBackupModalProp
           </div>
           <button
             type="button"
-            onClick={onClose}
-            className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+            onClick={safeClose}
+            disabled={busy}
+            className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             title={t("关闭")}
           >
             <X className="w-4 h-4" />
@@ -109,13 +129,18 @@ export default function VaultBackupModal({ open, onClose }: VaultBackupModalProp
           )}
         </div>
 
-        {status && <p className="px-5 pb-2 text-xs text-rose-500 break-words">{status}</p>}
+        {status && (
+          <p className={`px-5 pb-2 text-xs break-words ${statusType === "success" ? "text-emerald-600 font-medium" : "text-rose-500"}`}>
+            {status}
+          </p>
+        )}
 
         <div className="px-5 py-4 border-t border-slate-100 flex justify-end">
           <button
             type="button"
-            onClick={onClose}
-            className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs px-4 py-2 rounded-lg transition-colors cursor-pointer"
+            onClick={safeClose}
+            disabled={busy}
+            className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs px-4 py-2 rounded-lg transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {t("关闭")}
           </button>

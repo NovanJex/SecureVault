@@ -919,6 +919,13 @@ const EN: Record<string, string> = {
   "去反馈": "Send feedback",
   "安全提醒：反馈时请勿附带主密码、账号密码、卡号或敏感信息截图。":
     "Security reminder: never include your master password, account passwords, card numbers or screenshots with sensitive information in feedback.",
+  "不支持打开该协议链接": "Unsupported URL protocol",
+  "网址格式无效，无法打开": "Invalid URL format",
+  "从不锁定": "Never",
+  "远端保险箱使用了不同的密钥盐（可能在其他设备重置或修改过主密码），无法直接解密，请通过备份对齐主密码":
+    "Remote vault uses a different salt (possibly reset or password changed on another device) and cannot be decrypted directly. Please align master passwords via backup.",
+  "警告：密码强度极低，建议尽快更换为更复杂的随机密码。":
+    "Warning: very weak password. Replace it with a stronger random password soon.",
 
 };
 
@@ -1073,8 +1080,13 @@ const MONTHS_FULL: string[] = ["January", "February", "March", "April", "May", "
 export function formatDateLocalized(dateStr: string): string {
   if (!dateStr) return "";
   const [y, m, d] = dateStr.split("-");
-  if (!y || !m || !d) return dateStr;
+  const yn = Number(y);
+  const mn = Number(m);
+  const dn = Number(d);
+  if (!Number.isInteger(yn) || !Number.isInteger(mn) || !Number.isInteger(dn) || mn < 1 || mn > 12 || dn < 1 || dn > 31) {
+    return dateStr;
+  }
   return isZh
-    ? `${Number(y)}年${Number(m)}月${Number(d)}日`
-    : `${MONTHS[Number(m) - 1]} ${Number(d)}, ${y}`;
+    ? `${yn}年${mn}月${dn}日`
+    : `${MONTHS[mn - 1]} ${dn}, ${yn}`;
 }

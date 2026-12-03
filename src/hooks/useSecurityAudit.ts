@@ -1,7 +1,7 @@
 // useSecurityAudit — 安全审计 Hook
 // 基于密码强度 / 复用检测 / 已知泄露特征进行本地诊断
 
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import type { VaultItem } from "../types";
 
 export interface SecurityAuditResult {
@@ -23,9 +23,13 @@ export interface UseSecurityAuditReturn {
   getStrength: (password: string) => "weak" | "medium" | "strong";
 }
 
-/** 计算单条密码强度 */
+/** 计算单条密码强度（兼顾字符多样性、长助记词短语与低熵重复字符惩罚） */
 export function calculateStrength(password: string): "weak" | "medium" | "strong" {
   if (!password || password.length < 8) return "weak";
+
+  const uniqueChars = new Set(password).size;
+  // 极低多样性（如 "aaaaaaaaaaaa1A"）直接降级为弱密码
+  if (uniqueChars < 5) return "weak";
 
   let score = 0;
   if (/[a-z]/.test(password)) score++;
@@ -33,7 +37,9 @@ export function calculateStrength(password: string): "weak" | "medium" | "strong
   if (/[0-9]/.test(password)) score++;
   if (/[^A-Za-z0-9]/.test(password)) score++;
 
-  if (password.length >= 14 && score >= 3) return "strong";
+  // 长助记词短语（≥20 位且独立字符 ≥8）同样视为强密码
+  if (password.length >= 20 && uniqueChars >= 8) return "strong";
+  if (password.length >= 14 && score >= 3 && uniqueChars >= 7) return "strong";
   if (password.length >= 10 && score >= 2) return "medium";
   return "weak";
 }
@@ -41,22 +47,42 @@ export function calculateStrength(password: string): "weak" | "medium" | "strong
 /** 已知高风险密码特征（本地碰撞检测） */
 export const KNOWN_COMPROMISED = new Set(["password", "password123", "123456", "12345678", "qwerty", "admin", "letmein"]);
 
+/** 解析 UTC updatedAt 字符串（兼容 "YYYY-MM-DD HH:mm" 与 ISO 格式） */
+export function parseUpdatedAtMs(updatedAt?: string): number {
+  if (!updatedAt) return NaN;
+  const trimmed = updatedAt.trim();
+  if (!trimmed) return NaN;
+  const iso = trimmed.includes("T")
+    ? (/[zZ]|[+-]\d{2}:?\d{2}$/.test(trimmed) ? trimmed : `${trimmed}Z`)
+    : `${trimmed.replace(" ", "T")}Z`;
+  return new Date(iso).getTime();
+}
+
 export function useSecurityAudit(items: VaultItem[]): UseSecurityAuditReturn {
   const [isAuditScanning, setIsAuditScanning] = useState(false);
   const [hasAuditScanned, setHasAuditScanned] = useState(false);
+  const scanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
+    };
+  }, []);
 
   const handleStartAudit = useCallback(() => {
+    if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
     setIsAuditScanning(true);
-    setTimeout(() => {
+    scanTimerRef.current = setTimeout(() => {
       setIsAuditScanning(false);
       setHasAuditScanned(true);
+      scanTimerRef.current = null;
     }, 800);
   }, []);
 
   /** 审计结果（即时计算，O(n)） */
   const auditResult = useMemo<SecurityAuditResult>(() => {
     const totalCount = items.length;
-    const passMap: Record<string, number> = {};
+    const passMap: Record<string, number> = Object.create(null);
 
     let weakCount = 0;
     let compromisedCount = 0;
@@ -81,12 +107,14 @@ export function useSecurityAudit(items: VaultItem[]): UseSecurityAuditReturn {
 
     const ignoredCount = items.filter(item => item.ignoreSecurityWarning).length;
 
-    // 密码老化：超过 365 天未更新
+    // 密码老化：有密码且未忽略警告、超过 365 天未更新
     const now = Date.now();
     const OLD_MS = 365 * 24 * 60 * 60 * 1000;
-    const oldCount = items.filter(
-      (i) => i.updatedAt && now - new Date(i.updatedAt).getTime() > OLD_MS
-    ).length;
+    const oldCount = items.filter((i) => {
+      if (!i.password || i.ignoreSecurityWarning || !i.updatedAt) return false;
+      const ts = parseUpdatedAtMs(i.updatedAt);
+      return Number.isFinite(ts) && now - ts > OLD_MS;
+    }).length;
 
     return { totalCount, weakCount, reusedCount, compromisedCount, ignoredCount, oldCount, passMap };
   }, [items]);

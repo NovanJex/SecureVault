@@ -34,6 +34,8 @@ interface BrowserExtensionHubProps {
   getEncryptedPayload: () => Promise<string | null>;
   /** 当前选择的密钥派生算法 */
   selectedKdf: "argon2id" | "pbkdf2";
+  /** 统一复制回调（带自动清空剪贴板） */
+  onCopy: (text: string, label: string) => void;
   showToast: (msg: string, type?: ToastType) => void;
 }
 
@@ -41,12 +43,13 @@ export const BrowserExtensionHub: React.FC<BrowserExtensionHubProps> = ({
   vaultItems,
   getEncryptedPayload,
   selectedKdf,
+  onCopy,
   showToast
 }) => {
   const [activeGuideTab, setActiveGuideTab] = useState<"chromium" | "firefox" | "safari" | "mobile">("chromium");
   const [isGeneratingZip, setIsGeneratingZip] = useState(false);
   const [copiedSyncText, setCopiedSyncText] = useState(false);
-  const [appVersion, setAppVersion] = useState("1.3.1");
+  const [appVersion, setAppVersion] = useState("");
 
   // 模拟器状态
   const [simDomain, setSimDomain] = useState("github.com");
@@ -299,9 +302,7 @@ export const BrowserExtensionHub: React.FC<BrowserExtensionHubProps> = ({
                                 </button>
                                 <button
                                   onClick={() => {
-                                    writeText(item.password || "").then(() =>
-                                      showToast(t("模拟复制密码成功！"))
-                                    ).catch(() => {});
+                                    onCopy(item.password || "", t("密码"));
                                   }}
                                   className="bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold py-1 px-2 rounded transition-colors cursor-pointer shadow-sm"
                                 >

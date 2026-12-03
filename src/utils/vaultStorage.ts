@@ -87,7 +87,7 @@ export async function createVault(
   password: string,
   initialData: VaultPayload,
   kdf?: "argon2id" | "pbkdf2"
-): Promise<{ salt: string; masterKey: string }> {
+): Promise<{ salt: string; masterKey: string; ciphertext: string }> {
   const salt = generateSalt();
   const masterKey = await deriveMasterKey(password, salt, kdf);
   const plaintext = JSON.stringify(initialData);
@@ -97,7 +97,7 @@ export async function createVault(
   const fileContent = salt + ':' + ciphertext;
   await saveSecureVaultFile(fileContent);
 
-  return { salt, masterKey };
+  return { salt, masterKey, ciphertext };
 }
 
 /**
@@ -125,11 +125,12 @@ export async function saveVault(
   masterKey: string,
   salt: string,
   data: VaultPayload
-): Promise<void> {
+): Promise<string> {
   const plaintext = JSON.stringify(data);
   const ciphertext = await encryptVault(plaintext, masterKey);
   const fileContent = salt + ':' + ciphertext;
   await saveSecureVaultFile(fileContent);
+  return ciphertext;
 }
 
 /**

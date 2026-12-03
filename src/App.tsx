@@ -47,12 +47,12 @@ import { relaunch } from '@tauri-apps/plugin-process';
 import { open as shellOpen } from '@tauri-apps/plugin-shell';
 import { ItemType, VaultItem, VaultFolder } from "./types";
 import { secureRandomIndex } from "./utils/vaultStorage";
-import { decryptVault, deriveMasterKey, exportKdbx, importKdbx } from "./utils/tauriBridge";
+import { computeSha256, decryptVault, deriveMasterKey, exportKdbx, importKdbx } from "./utils/tauriBridge";
 import { DEFAULT_FOLDER_NAME, normalizeFolderName } from "./utils/vaultStorage";
 import { invoke } from '@tauri-apps/api/core';
 import { useVault } from "./hooks/useVault";
 import { usePasswordGenerator } from "./hooks/usePasswordGenerator";
-import { useSecurityAudit, calculateStrength } from "./hooks/useSecurityAudit";
+import { useSecurityAudit } from "./hooks/useSecurityAudit";
 import { LockScreen } from "./components/LockScreen";
 import { FolderModal } from "./components/FolderModal";
 import { DeleteConfirmModal } from "./components/DeleteConfirmModal";
@@ -70,7 +70,6 @@ import WebDavCard from "./components/WebDavCard";
 import LocalBackupCard from "./components/LocalBackupCard";
 import AboutModal from "./components/AboutModal";
 import { useWebDavSync } from "./hooks/useWebDavSync";
-import { open as openUrl } from "@tauri-apps/plugin-shell";
 import { importBrowserFile, checkDuplicates, type ImportResult } from "./utils/browserImport";
 import { convertKdbxPayload } from "./utils/kdbxImport";
 import { extractOtpSecret } from "./utils/otp";
@@ -164,8 +163,7 @@ export default function App() {
     calculateEntropy, calculatePassphraseEntropy,
   } = usePasswordGenerator();
 
-  const [clipboardTimeLeft, setClipboardTimeLeft] = useState<number | null>(null);
-  const clipboardIntervalRef = useRef<any>(null);
+  const clipboardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // 活跃条目（排除回收站）——统计 / 审计 / 常规视图共用
   const activeItems = useMemo(() => vaultItems.filter(i => !i.deletedAt), [vaultItems]);
@@ -235,16 +233,20 @@ export default function App() {
       t("✅ 准备就绪"),
     ];
     let currentStep = 0;
+    let finishTimer: ReturnType<typeof setTimeout> | null = null;
     const interval = setInterval(() => {
       currentStep++;
       if (currentStep < steps.length) {
         setInitialLoadingStep(steps[currentStep]);
       } else {
         clearInterval(interval);
-        setTimeout(() => setIsInitializingApp(false), 400);
+        finishTimer = setTimeout(() => setIsInitializingApp(false), 400);
       }
     }, 320);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      if (finishTimer) clearTimeout(finishTimer);
+    };
   }, []);
 
   // 参数变更时重新生成密码
@@ -369,36 +371,48 @@ export default function App() {
   // 清理剪贴板计时器
   useEffect(() => {
     return () => {
-      if (clipboardIntervalRef.current) clearInterval(clipboardIntervalRef.current);
+      if (clipboardTimerRef.current) clearTimeout(clipboardTimerRef.current);
     };
   }, []);
 
-  // 自动锁定超时计时器
+  // 持有最新 handleLockVault 引用，避免自动锁定定时器闭包陈旧
+  const handleLockVaultRef = useRef<(silent?: boolean) => Promise<void>>(async () => {});
+
+  // 自动锁定超时计时器（高频事件 1s 节流）
   useEffect(() => {
     if (isLocked || autoLockTimeout === 0) return;
 
-    let timeoutId: any;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    let lastReset = 0;
 
-    const resetTimer = () => {
+    const scheduleLock = () => {
       if (timeoutId) clearTimeout(timeoutId);
       timeoutId = setTimeout(async () => {
-        await handleLockVault(true);
+        await handleLockVaultRef.current(true);
         showToast(t("由于长时间无操作，保险箱已自动安全锁定！"), "warning");
       }, autoLockTimeout * 60 * 1000);
+    };
+
+    const handleActivity = () => {
+      const now = Date.now();
+      if (now - lastReset < 1000) return;
+      lastReset = now;
+      scheduleLock();
     };
 
     // 桌面端鼠标键盘交互事件 -- 用于自动锁定超时检测
     const events = ["mousemove", "keydown", "mousedown", "click", "scroll", "touchstart"];
     events.forEach((event) => {
-      window.addEventListener(event, resetTimer, { passive: true });
+      window.addEventListener(event, handleActivity, { passive: true });
     });
 
-    resetTimer();
+    lastReset = Date.now();
+    scheduleLock();
 
     return () => {
       if (timeoutId) clearTimeout(timeoutId);
       events.forEach((event) => {
-        window.removeEventListener(event, resetTimer);
+        window.removeEventListener(event, handleActivity);
       });
     };
   }, [isLocked, autoLockTimeout]);
@@ -441,23 +455,14 @@ export default function App() {
       if (touchId) touchItem(touchId);
       showToast(tf.copied(label));
 
-      // 防剪贴板泄漏计时器
-      if (clipboardIntervalRef.current) {
-        clearInterval(clipboardIntervalRef.current);
+      // 防剪贴板泄漏计时器（15 秒后清空，单次定时器避免每秒触发整树重渲染）
+      if (clipboardTimerRef.current) {
+        clearTimeout(clipboardTimerRef.current);
       }
-      setClipboardTimeLeft(15);
-      const interval = setInterval(() => {
-        setClipboardTimeLeft(prev => {
-          if (prev === null || prev <= 1) {
-            clearInterval(interval);
-            // Tauri 环境下通过覆写空字符串来清除剪贴板
-            writeText("").catch(() => {});
-            return null;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-      clipboardIntervalRef.current = interval;
+      clipboardTimerRef.current = setTimeout(() => {
+        clipboardTimerRef.current = null;
+        writeText("").catch(() => {});
+      }, 15000);
     } catch (err) {
       console.error("剪贴板写入失败:", err);
       showToast(t("剪贴板访问失败"), "warning");
@@ -490,14 +495,96 @@ export default function App() {
     }
   };
 
+  const openExternalUrl = async (rawUrl: string) => {
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return;
+    const candidate = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) ? trimmed : `https://${trimmed}`;
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        showToast(t("不支持打开该协议链接"), "warning");
+        return;
+      }
+      await shellOpen(parsed.href);
+    } catch {
+      showToast(t("网址格式无效，无法打开"), "warning");
+    }
+  };
+
   const handleLockVault = async (silent = false) => {
+    // 立即清空剪贴板倒计时与剪贴板内容，防止锁屏后密码残留
+    if (clipboardTimerRef.current) {
+      clearTimeout(clipboardTimerRef.current);
+      clipboardTimerRef.current = null;
+      writeText("").catch(() => {});
+    }
+
     await lockVault();
+
+    // 清除界面与表单中残留的所有明文敏感状态
     setRevealedPasswords({});
     setSelectedItemId(null);
     setIsEditing(false);
     setIsCreating(false);
+    setFormTitle("");
+    setFormUsername("");
+    setFormPassword("");
+    setFormUrl("");
+    setFormCardName("");
+    setFormCardNumber("");
+    setFormCardExpiry("");
+    setFormCardCvv("");
+    setFormIdentityName("");
+    setFormIdentityEmail("");
+    setFormIdentityPhone("");
+    setFormIdentityAddress("");
+    setFormNotes("");
+    setFormCustomFields([]);
+    setFormOtpSecret("");
+    setFormExpiresAt("");
+    setShowFormPassword(false);
+
+    // 清空修改主密码、KDBX/JSON/浏览器导入导出、生成器历史状态并关闭业务弹窗
+    setShowChangePassword(false);
+    setChangePwOld("");
+    setChangePwNew("");
+    setChangePwConfirm("");
+    setChangePwError("");
+    setShowChangePwOld(false);
+    setShowChangePwNew(false);
+    setShowChangePwConfirm(false);
+
+    setShowKdbxImportModal(false);
+    setPendingKdbxPath("");
+    setKdbxImportPassword("");
+    setKdbxImportError("");
+    setShowKdbxExportModal(false);
+    setKdbxExportPassword("");
+    setKdbxExportConfirm("");
+    setKdbxExportError("");
+
+    setShowImportPasswordModal(false);
+    setImportBackupData(null);
+    setImportPassword("");
+    setImportPasswordError("");
+    setIsImportDecrypting(false);
+    setImportDecryptProgress("");
+
+    setShowBrowserImport(false);
+    setBrowserImportResult(null);
+    setBrowserImportDups(0);
+
+    setShowFolderModal(false);
+    setNewFolderName("");
+    setFolderError("");
+    setDeleteConfirm(null);
+    setClearHistoryConfirm(false);
+    webdav.dismissConflict();
+    clearGeneratorHistory();
+
     if (!silent) showToast(t("保险箱已锁定，数据已从内存清除"));
   };
+  handleLockVaultRef.current = handleLockVault;
 
   const handleForceResetVault = async () => {
     try {
@@ -575,13 +662,9 @@ export default function App() {
 
   // calculateStrength 已移入 useSecurityAudit Hook (使用 getStrength 代替)
 
-  // 填充表单（编辑或创建）
-  const handleSelectItem = (item: VaultItem) => {
-    touchItem(item.id);
-    setSelectedItemId(item.id);
-    setIsEditing(false);
-    setIsCreating(false);
-
+  // 从条目同步表单字段（查看、重新编辑时共用，避免脏草稿或类型错乱）
+  const populateFormFromItem = (item: VaultItem) => {
+    setFormType(item.type);
     setFormTitle(item.title);
     setFormFolder(item.folder);
     setFormUsername(item.username || "");
@@ -599,6 +682,20 @@ export default function App() {
     setFormCustomFields(Object.entries(item.customFields || {}).map(([key, value]) => ({ key, value })));
     setFormOtpSecret(item.otpSecret || "");
     setFormExpiresAt(item.expiresAt || "");
+    setShowFormPassword(false);
+  };
+
+  // 填充表单（查看条目不修改 vaultItems，避免点击查看即触发全库重加密与 WebDAV 上传）
+  const handleSelectItem = (item: VaultItem) => {
+    setSelectedItemId(item.id);
+    setIsEditing(false);
+    setIsCreating(false);
+    populateFormFromItem(item);
+  };
+
+  const handleStartEdit = (item: VaultItem) => {
+    populateFormFromItem(item);
+    setIsEditing(true);
   };
 
   const handleStartCreate = (type: ItemType) => {
@@ -885,8 +982,17 @@ export default function App() {
       return;
     }
 
-    // 未加密的旧版备份
-    await importData(JSON.stringify(data), strategy);
+    // 未加密的旧版备份：必须校验包含有效的凭证数组，避免任意 JSON 在 overwrite 模式下清空保险箱
+    const rawItems = Array.isArray(data.vaultItems) ? data.vaultItems : Array.isArray(data.items) ? data.items : null;
+    if (!rawItems) {
+      showToast(t("无效的备份数据，请确保格式正确"), "error");
+      return;
+    }
+    const normalizedUnencrypted = {
+      vaultItems: rawItems,
+      folders: Array.isArray(data.folders) ? data.folders : [],
+    };
+    await importData(JSON.stringify(normalizedUnencrypted), strategy);
     showToast(t("载入的备份文件未加密（旧格式）"), "warning");
   };
 
@@ -1103,8 +1209,10 @@ export default function App() {
         setChangePwProgress("");
         setIsChangingPw(false);
       }, 800);
-    } catch {
-      setChangePwError(t("❌ 旧密码错误，请重新输入"));
+    } catch (err) {
+      const msg = String(err || "");
+      const isDecryptErr = msg.includes("ERR_DECRYPT") || msg.includes("ERR_KDF") || msg.includes("ERR_KEY");
+      setChangePwError(isDecryptErr ? t("❌ 旧密码错误，请重新输入") : `❌ ${localizeError(err)}`);
       setIsChangingPw(false);
       setChangePwProgress("");
     }
@@ -1129,7 +1237,7 @@ export default function App() {
       );
       if (newFolders.length > 0) {
         setFolders(prev => [...prev, ...newFolders.map(fn => ({
-          id: `folder-import-${fn.replace(/\s/g, "-")}`, name: fn, icon: "folder" as const
+          id: `folder-import-${crypto.randomUUID()}`, name: fn, icon: "folder" as const
         }))]);
       }
       showToast(tf.browserImported(toImport.length));
@@ -1153,16 +1261,28 @@ export default function App() {
     try {
       setImportDecryptProgress(t("🔓 正在验证主密码…"));
       await new Promise(r => setTimeout(r, 150));
-      const key = await deriveMasterKey(importPassword, importBackupData.salt);
+      const key = await deriveMasterKey(importPassword, importBackupData.salt, importBackupData.kdf);
 
       setImportDecryptProgress(t("📂 正在读取备份文件…"));
       await new Promise(r => setTimeout(r, 150));
       const decrypted = await decryptVault(importBackupData.encryptedPayload, key);
+
+      // 校验 SHA-256 完整性（与 useVault.importData 保持一致）
+      if (importBackupData.checksum) {
+        const actualChecksum = await computeSha256(decrypted);
+        if (actualChecksum !== importBackupData.checksum) {
+          throw new Error(t("备份文件完整性校验失败：数据可能已损坏或被篡改"));
+        }
+      }
+
       const payload = JSON.parse(decrypted);
+      if (!payload || !Array.isArray(payload.vaultItems)) {
+        throw new Error(t("无效的备份数据，请确保格式正确"));
+      }
 
       setImportDecryptProgress(t("📥 正在导入凭证数据..."));
       await new Promise(r => setTimeout(r, 150));
-      const data = { vaultItems: payload.vaultItems || [], folders: payload.folders || [] };
+      const data = { vaultItems: payload.vaultItems, folders: Array.isArray(payload.folders) ? payload.folders : [] };
       await importData(JSON.stringify(data), importStrategy);
 
       setIsImportDecrypting(false);
@@ -1184,43 +1304,78 @@ export default function App() {
   // 审计诊断：使用 useSecurityAudit 计算的 auditResult
   const { totalCount, weakCount, reusedCount, compromisedCount, ignoredCount, passMap } = auditResult;
 
+  // 内联弹窗统一支持 Escape 键关闭（在导出/导入处理中禁止打断）
+  useEffect(() => {
+    const anyInlineOpen = !isLocked && (
+      showFolderModal || showKdbxImportModal || showKdbxExportModal || clearHistoryConfirm || webdav.conflict
+    );
+    if (!anyInlineOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (webdav.conflict) {
+        webdav.dismissConflict();
+      } else if (clearHistoryConfirm) {
+        setClearHistoryConfirm(false);
+      } else if (showKdbxExportModal && !isKdbxExporting) {
+        setShowKdbxExportModal(false);
+        setKdbxExportPassword("");
+        setKdbxExportConfirm("");
+        setKdbxExportError("");
+      } else if (showKdbxImportModal && !isKdbxImporting) {
+        setShowKdbxImportModal(false);
+        setPendingKdbxPath("");
+        setKdbxImportPassword("");
+        setKdbxImportError("");
+      } else if (showFolderModal) {
+        setShowFolderModal(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isLocked, showFolderModal, showKdbxImportModal, showKdbxExportModal, clearHistoryConfirm, webdav, isKdbxImporting, isKdbxExporting]);
+
   const selectedItem = vaultItems.find(item => item.id === selectedItemId) || null;
 
-  const filteredItems = vaultItems.filter(item => {
-    // 回收站视角只显示已删除条目；其他视角一律排除回收站条目
-    const inTrash = !!item.deletedAt;
-    if (selectedFolder === "trash") {
-      if (!inTrash) return false;
-    } else if (inTrash) {
-      return false;
-    }
-
-    const matchesSearch = item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (item.username && item.username.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (item.url && item.url.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (item.notes && item.notes.toLowerCase().includes(searchQuery.toLowerCase()));
-
-    if (!matchesSearch) return false;
-
-    // 回收站视角不做文件夹/类型过滤（全量展示）
-    if (selectedFolder !== "trash") {
-      if (selectedFolder === "favorites") {
-        if (!item.isFavorite) return false;
-      } else if (selectedFolder !== "all") {
-        if (item.folder !== selectedFolder) return false;
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return vaultItems.filter(item => {
+      // 回收站视角只显示已删除条目；其他视角一律排除回收站条目
+      const inTrash = !!item.deletedAt;
+      if (selectedFolder === "trash") {
+        if (!inTrash) return false;
+      } else if (inTrash) {
+        return false;
       }
 
-      if (selectedItemType !== "all") {
-        if (item.type !== selectedItemType) return false;
-      }
-    }
+      const matchesSearch = !q ||
+        item.title.toLowerCase().includes(q) ||
+        (item.username && item.username.toLowerCase().includes(q)) ||
+        (item.url && item.url.toLowerCase().includes(q)) ||
+        (item.notes && item.notes.toLowerCase().includes(q)) ||
+        (item.folder && item.folder.toLowerCase().includes(q));
 
-    return true;
-  }).sort((a, b) => {
-    // 回收站按删除时间倒序；常规视图按最近使用（无则修改时间）倒序
-    if (selectedFolder === "trash") return (b.deletedAt || "").localeCompare(a.deletedAt || "");
-    return (b.lastUsedAt || b.updatedAt).localeCompare(a.lastUsedAt || a.updatedAt);
-  });
+      if (!matchesSearch) return false;
+
+      // 回收站视角不做文件夹/类型过滤（全量展示）
+      if (selectedFolder !== "trash") {
+        if (selectedFolder === "favorites") {
+          if (!item.isFavorite) return false;
+        } else if (selectedFolder !== "all") {
+          if (item.folder !== selectedFolder) return false;
+        }
+
+        if (selectedItemType !== "all") {
+          if (item.type !== selectedItemType) return false;
+        }
+      }
+
+      return true;
+    }).sort((a, b) => {
+      // 回收站按删除时间倒序；常规视图按最近使用（无则修改时间）倒序
+      if (selectedFolder === "trash") return (b.deletedAt || "").localeCompare(a.deletedAt || "");
+      return (b.lastUsedAt || b.updatedAt).localeCompare(a.lastUsedAt || a.updatedAt);
+    });
+  }, [vaultItems, selectedFolder, searchQuery, selectedItemType]);
 
   // 审计统计来自 useSecurityAudit Hook (auditResult)
 
@@ -2230,8 +2385,8 @@ export default function App() {
                                 <Settings className="w-5 h-5" />
                               </div>
                               <div className="min-w-0">
-                                <h2 className="text-base font-bold text-slate-900 leading-tight">{t("设置中心")}</h2>
-                                <p className="text-xs text-slate-500 mt-0.5 truncate">{t("管理锁定密码、多设备同步与数据备份")}</p>
+                                <h2 className="text-sm font-bold text-slate-900 leading-tight">{t("设置中心")}</h2>
+                                <p className="text-[11px] text-slate-500 mt-0.5 truncate">{t("管理锁定密码、多设备同步与数据备份")}</p>
                               </div>
                             </div>
                           </div>
@@ -2241,24 +2396,24 @@ export default function App() {
                             <div className="max-w-3xl mx-auto space-y-7 pb-4">
 
                               {/* ================= ① 安全 ================= */}
-                              <section className="space-y-2.5">
-                                <h3 className="text-xs font-semibold text-slate-500 px-1">{isZh ? "安全" : "Security"}</h3>
+                              <section className="space-y-2">
+                                <h3 className="text-[11px] font-semibold text-slate-500 px-1">{isZh ? "安全" : "Security"}</h3>
                                 <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm divide-y divide-slate-100 text-left">
 
                                   {/* 行 1：自动锁定 */}
                                   <div className="p-4 sm:px-5 flex items-center justify-between gap-4">
                                     <div className="flex items-center gap-3 min-w-0">
-                                      <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                                      <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
                                         <Clock className="w-4 h-4" />
                                       </div>
                                       <div className="min-w-0">
-                                        <p className="text-sm font-semibold text-slate-900">{t("自动锁定")}</p>
-                                        <p className="text-xs text-slate-500 mt-0.5">{t("一段时间无操作后自动锁定，需要重新输入主密码解锁。")}</p>
+                                        <p className="text-xs font-bold text-slate-900">{t("自动锁定")}</p>
+                                        <p className="text-[11px] text-slate-500 mt-0.5">{t("一段时间无操作后自动锁定，需要重新输入主密码解锁。")}</p>
                                       </div>
                                     </div>
                                     <div className="relative shrink-0">
                                       <button type="button" onClick={() => setAutoLockOpen(!autoLockOpen)}
-                                        className="min-w-[136px] bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 flex items-center justify-between gap-2 transition cursor-pointer">
+                                        className="min-w-[128px] bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-800 flex items-center justify-between gap-2 transition cursor-pointer">
                                         <span>{getTimeoutLabel(autoLockTimeout)}</span>
                                         <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 shrink-0 ${autoLockOpen ? "rotate-180 text-indigo-600" : ""}`} />
                                       </button>
@@ -2283,27 +2438,31 @@ export default function App() {
                                   <div className="p-4 sm:px-5">
                                     <div className="flex items-center justify-between gap-4">
                                       <div className="flex items-center gap-3 min-w-0">
-                                        <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                                        <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
                                           <KeyRound className="w-4 h-4" />
                                         </div>
                                         <div className="min-w-0">
-                                          <p className="text-sm font-semibold text-slate-900">{t("修改主密码")}</p>
-                                          <p className="text-xs text-slate-500 mt-0.5">{t("验证当前主密码后即可更换，已保存的数据会用新密码重新加密。")}</p>
+                                          <p className="text-xs font-bold text-slate-900">{t("修改主密码")}</p>
+                                          <p className="text-[11px] text-slate-500 mt-0.5">{t("验证当前主密码后即可更换，已保存的数据会用新密码重新加密。")}</p>
                                         </div>
                                       </div>
                                       <button type="button"
                                         onClick={() => {
                                           if (showChangePassword) {
                                             setShowChangePassword(false);
+                                            setChangePwOld("");
+                                            setChangePwNew("");
+                                            setChangePwConfirm("");
                                             setShowChangePwOld(false);
                                             setShowChangePwNew(false);
                                             setShowChangePwConfirm(false);
                                             setChangePwError("");
                                           } else {
+                                            setChangePwNewKdf(selectedKdf);
                                             setShowChangePassword(true);
                                           }
                                         }}
-                                        className="shrink-0 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer">
+                                        className="shrink-0 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer">
                                         {showChangePassword ? t("收起") : t("修改主密码")}
                                       </button>
                                     </div>
@@ -2380,7 +2539,7 @@ export default function App() {
                                             <div className="flex items-center gap-2">
                                               {!isChangingPw && (
                                                 <button type="button"
-                                                  onClick={() => { setShowChangePassword(false); setShowChangePwOld(false); setShowChangePwNew(false); setShowChangePwConfirm(false); setChangePwError(""); }}
+                                                  onClick={() => { setShowChangePassword(false); setChangePwOld(""); setChangePwNew(""); setChangePwConfirm(""); setShowChangePwOld(false); setShowChangePwNew(false); setShowChangePwConfirm(false); setChangePwError(""); }}
                                                   className="px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">
                                                   {t("取消")}
                                                 </button>
@@ -2400,8 +2559,8 @@ export default function App() {
                               </section>
 
                               {/* ================= ② 同步与备份 ================= */}
-                              <section className="space-y-2.5">
-                                <h3 className="text-xs font-semibold text-slate-500 px-1">{t("同步与备份")}</h3>
+                              <section className="space-y-2">
+                                <h3 className="text-[11px] font-semibold text-slate-500 px-1">{t("同步与备份")}</h3>
                                 <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm divide-y divide-slate-100 text-left">
                                   <WebDavCard webdav={webdav} />
                                   <LocalBackupCard />
@@ -2409,33 +2568,33 @@ export default function App() {
                               </section>
 
                               {/* ================= ③ 导入与导出 ================= */}
-                              <section className="space-y-2.5">
-                                <h3 className="text-xs font-semibold text-slate-500 px-1">{t("导入与导出")}</h3>
+                              <section className="space-y-2">
+                                <h3 className="text-[11px] font-semibold text-slate-500 px-1">{t("导入与导出")}</h3>
                                 <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm divide-y divide-slate-100 text-left">
 
                                   {/* 行 1：JSON 备份与恢复 */}
                                   <div className="p-4 sm:px-5">
                                     <div className="flex flex-wrap items-center justify-between gap-4">
                                       <div className="flex items-center gap-3 min-w-0 flex-1">
-                                        <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                                        <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
                                           <FileText className="w-4 h-4" />
                                         </div>
                                         <div className="min-w-0">
                                           <div className="flex items-center gap-2">
-                                            <p className="text-sm font-semibold text-slate-900">{t("JSON 备份与恢复")}</p>
-                                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/60 text-xs font-medium">{t("已加密")}</span>
+                                            <p className="text-xs font-bold text-slate-900">{t("JSON 备份与恢复")}</p>
+                                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/60 text-[10px] font-medium">{t("已加密")}</span>
                                           </div>
-                                          <p className="text-xs text-slate-500 mt-0.5">{t("包含全部账号与文件夹，导出文件已使用当前主密码加密，恢复时需验证对应主密码。")}</p>
+                                          <p className="text-[11px] text-slate-500 mt-0.5">{t("包含全部账号与文件夹，导出文件已使用当前主密码加密，恢复时需验证对应主密码。")}</p>
                                         </div>
                                       </div>
                                       <div className="flex items-center gap-2 shrink-0">
                                         <button type="button" onClick={handleExportData}
-                                          className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                                          className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
                                           <Download className="w-3.5 h-3.5" />
                                           <span>{t("导出备份")}</span>
                                         </button>
                                         <button type="button" onClick={() => setJsonImportExpanded(!jsonImportExpanded)}
-                                          className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${jsonImportExpanded ? "bg-indigo-50 border-indigo-200 text-indigo-700" : "bg-white hover:bg-slate-50 border-slate-200 text-slate-700"}`}>
+                                          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${jsonImportExpanded ? "bg-indigo-50 border-indigo-200 text-indigo-700" : "bg-white hover:bg-slate-50 border-slate-200 text-slate-700"}`}>
                                           <Upload className="w-3.5 h-3.5" />
                                           <span>{t("导入备份")}</span>
                                         </button>
@@ -2467,22 +2626,22 @@ export default function App() {
                                   {/* 行 2：KeePass 通用格式 */}
                                   <div className="p-4 sm:px-5 flex flex-wrap items-center justify-between gap-4">
                                     <div className="flex items-center gap-3 min-w-0 flex-1">
-                                      <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                                      <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
                                         <Lock className="w-4 h-4" />
                                       </div>
                                       <div className="min-w-0">
-                                        <p className="text-sm font-semibold text-slate-900">{t("KeePass 通用格式（.kdbx）")}</p>
-                                        <p className="text-xs text-slate-500 mt-0.5">{t("兼容 KeePass / KeePassXC 等通用密码管理器，导入导出均受独立文件密码保护。")}</p>
+                                        <p className="text-xs font-bold text-slate-900">{t("KeePass 通用格式（.kdbx）")}</p>
+                                        <p className="text-[11px] text-slate-500 mt-0.5">{t("兼容 KeePass / KeePassXC 等通用密码管理器，导入导出均受独立文件密码保护。")}</p>
                                       </div>
                                     </div>
                                     <div className="flex items-center gap-2 shrink-0">
                                       <button type="button" onClick={handleKdbxExport}
-                                        className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
                                         <Download className="w-3.5 h-3.5" />
                                         <span>{t("导出 .kdbx")}</span>
                                       </button>
                                       <button type="button" onClick={handleKdbxImport}
-                                        className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
                                         <Upload className="w-3.5 h-3.5" />
                                         <span>{t("导入 .kdbx")}</span>
                                       </button>
@@ -2492,16 +2651,16 @@ export default function App() {
                                   {/* 行 3：从浏览器或其他密码管理器导入 */}
                                   <div className="p-4 sm:px-5 flex flex-wrap items-center justify-between gap-4">
                                     <div className="flex items-center gap-3 min-w-0 flex-1">
-                                      <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                                      <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
                                         <Globe className="w-4 h-4" />
                                       </div>
                                       <div className="min-w-0">
-                                        <p className="text-sm font-semibold text-slate-900">{t("从浏览器或其他密码管理器导入")}</p>
-                                        <p className="text-xs text-slate-500 mt-0.5">{t("支持 Chrome/Edge/Firefox/1Password/LastPass/Bitwarden/Safari 的 CSV 或 JSON 文件。")}</p>
+                                        <p className="text-xs font-bold text-slate-900">{t("从浏览器或其他密码管理器导入")}</p>
+                                        <p className="text-[11px] text-slate-500 mt-0.5">{t("支持 Chrome/Edge/Firefox/1Password/LastPass/Bitwarden/Safari 的 CSV 或 JSON 文件。")}</p>
                                       </div>
                                     </div>
                                     <button type="button" onClick={handleBrowserImport}
-                                      className="shrink-0 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                                      className="shrink-0 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
                                       <Upload className="w-3.5 h-3.5" />
                                       <span>{t("选择密码文件")}</span>
                                     </button>
@@ -2510,21 +2669,21 @@ export default function App() {
                               </section>
 
                               {/* ================= ④ 关于 ================= */}
-                              <section className="space-y-2.5">
-                                <h3 className="text-xs font-semibold text-slate-500 px-1">{t("关于")}</h3>
+                              <section className="space-y-2">
+                                <h3 className="text-[11px] font-semibold text-slate-500 px-1">{t("关于")}</h3>
                                 <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm divide-y divide-slate-100 text-left">
 
                                   {/* 行 1：软件更新 */}
                                   <div className="p-4 sm:px-5 flex items-center justify-between gap-4">
                                     <div className="flex items-center gap-3 min-w-0">
-                                      <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                                      <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
                                         <RefreshCw className="w-4 h-4" />
                                       </div>
                                       <div className="min-w-0">
-                                        <p className="text-sm font-semibold text-slate-900">{t("软件更新")}</p>
-                                        <p className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
+                                        <p className="text-xs font-bold text-slate-900">{t("软件更新")}</p>
+                                        <p className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
                                           <span>{t("当前版本")}</span>
-                                          <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 font-mono font-medium leading-none">v{appVersion || "…"}</span>
+                                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px] font-medium leading-none">v{appVersion || "…"}</span>
                                           <span className="text-slate-300">·</span>
                                           <span className="break-words">{updaterStatus || t("检查是否有可用的新版本")}</span>
                                         </p>
@@ -2533,7 +2692,7 @@ export default function App() {
                                     <button type="button"
                                       onClick={updaterAvailable ? openUpdateModal : handleCheckUpdate}
                                       disabled={updaterChecking}
-                                      className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed ${updaterAvailable ? "bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm" : "bg-white hover:bg-slate-50 border border-slate-200 text-slate-700"}`}>
+                                      className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed ${updaterAvailable ? "bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm" : "bg-white hover:bg-slate-50 border border-slate-200 text-slate-700"}`}>
                                       <RefreshCw className={`w-3.5 h-3.5 ${updaterChecking ? "animate-spin" : ""}`} />
                                       <span>{updaterChecking ? t("检查中...") : updaterAvailable ? `${t("发现新版本")} v${updaterAvailable.version}` : t("检查更新")}</span>
                                     </button>
@@ -2543,12 +2702,12 @@ export default function App() {
                                   <button type="button" onClick={() => setAboutOpen(true)}
                                     className="w-full text-left p-4 sm:px-5 flex items-center justify-between gap-4 hover:bg-slate-50/80 transition-colors cursor-pointer rounded-b-2xl group">
                                     <div className="flex items-center gap-3 min-w-0">
-                                      <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 group-hover:bg-indigo-50 group-hover:text-indigo-600 transition-colors flex items-center justify-center shrink-0">
+                                      <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 group-hover:bg-indigo-50 group-hover:text-indigo-600 transition-colors flex items-center justify-center shrink-0">
                                         <ShieldCheck className="w-4 h-4" />
                                       </div>
                                       <div className="min-w-0">
-                                        <p className="text-sm font-semibold text-slate-900">{t("关于 SecureVault")}</p>
-                                        <p className="text-xs text-slate-500 mt-0.5">{t("隐私政策、安全说明、开源许可、联系我们")}</p>
+                                        <p className="text-xs font-bold text-slate-900">{t("关于 SecureVault")}</p>
+                                        <p className="text-[11px] text-slate-500 mt-0.5">{t("隐私政策、安全说明、开源许可、联系我们")}</p>
                                       </div>
                                     </div>
                                     <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all shrink-0" />
@@ -2583,9 +2742,9 @@ export default function App() {
                           revealedPasswords={revealedPasswords}
                           onToggleReveal={(key) => setRevealedPasswords(prev => ({ ...prev, [key]: !prev[key] }))}
                           onToggleFavorite={toggleFavorite}
-                          onCopy={copyToClipboard}
-                          onOpenUrl={(url) => shellOpen(url)}
-                          onEdit={() => setIsEditing(true)}
+                          onCopy={(text, label) => copyToClipboard(text, label, selectedItem!.id)}
+                          onOpenUrl={openExternalUrl}
+                          onEdit={() => selectedItem && handleStartEdit(selectedItem)}
                           onDelete={handleDeleteItem}
                           onToggleIgnoreWarning={toggleIgnoreWarning}
                           onRestoreHistory={(idx) => handleRestorePassword(selectedItem!.id, idx)}
@@ -2608,13 +2767,6 @@ export default function App() {
                           calculateEntropy={calculateEntropy}
                           calculatePassphraseEntropy={calculatePassphraseEntropy}
                         />
-                      ) : selectedFolder === "extension" ? (
-                        <BrowserExtensionHub
-                          vaultItems={vaultItems}
-                          getEncryptedPayload={exportData}
-                          selectedKdf={selectedKdf}
-                          showToast={showToast}
-                        />
                       ) : null}
 
                     </div>
@@ -2623,9 +2775,10 @@ export default function App() {
                     {selectedFolder === "extension" ? (
                       <div className="flex flex-col bg-slate-50">
                         <BrowserExtensionHub
-                          vaultItems={vaultItems}
+                          vaultItems={activeItems}
                           getEncryptedPayload={exportData}
                           selectedKdf={selectedKdf}
+                          onCopy={copyToClipboard}
                           showToast={showToast}
                         />
                       </div>
@@ -2663,7 +2816,7 @@ export default function App() {
       </div>
 
       {/* Quick Add Custom Folder Dialog */}
-      {showFolderModal && (
+      {!isLocked && showFolderModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
           <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-sm w-full shadow-2xl relative font-sans">
             <h3 className="text-sm font-bold text-slate-900 mb-1">{t("新建本地分类文件夹")}</h3>
@@ -2674,6 +2827,7 @@ export default function App() {
                 <label className="block text-[10px] font-bold text-slate-400 tracking-wider uppercase mb-1">{t("分类名称")}</label>
                 <input
                   type="text"
+                  autoFocus
                   placeholder={t("如：工作账号、临时注册")}
                   value={newFolderName}
                   onChange={(e) => {
@@ -2716,7 +2870,7 @@ export default function App() {
       )}
 
       {/* KDBX 导入密码输入模态框 */}
-      {showKdbxImportModal && (
+      {!isLocked && showKdbxImportModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
           <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-sm w-full shadow-2xl relative font-sans">
             <h3 className="text-sm font-bold text-slate-900 mb-1 flex items-center space-x-2">
@@ -2791,7 +2945,7 @@ export default function App() {
       )}
 
       {/* KDBX 导出密码输入模态框 */}
-      {showKdbxExportModal && (
+      {!isLocked && showKdbxExportModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
           <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-sm w-full shadow-2xl relative font-sans">
             <h3 className="text-sm font-bold text-slate-900 mb-1 flex items-center space-x-2">
@@ -2879,7 +3033,7 @@ export default function App() {
       )}
 
       {/* 导入备份密码输入模态框 */}
-      {showImportPasswordModal && (
+      {!isLocked && showImportPasswordModal && (
         <ImportPasswordModal
           importPassword={importPassword}
           setImportPassword={(v) => { setImportPassword(v); setImportPasswordError(""); }}
@@ -2899,7 +3053,7 @@ export default function App() {
       )}
 
       {/* Browser Password Import Preview Modal */}
-      {showBrowserImport && browserImportResult && (
+      {!isLocked && showBrowserImport && browserImportResult && (
         <BrowserImportPreview
           importResult={browserImportResult}
           duplicates={browserImportDups}
@@ -2915,7 +3069,7 @@ export default function App() {
       )}
 
       {/* Custom Secure Erase / Deletion Confirmation Modal */}
-      {deleteConfirm && (
+      {!isLocked && deleteConfirm && (
         <DeleteConfirmModal
           data={deleteConfirm}
           onConfirm={confirmDeleteAction}
@@ -2931,7 +3085,7 @@ export default function App() {
       />
 
       {/* Clear generator history confirmation */}
-      {clearHistoryConfirm && (
+      {!isLocked && clearHistoryConfirm && (
         <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setClearHistoryConfirm(false)}>
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 text-left" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-sm font-black text-slate-800">{t("清空最近生成记录？")}</h3>
@@ -2963,7 +3117,7 @@ export default function App() {
       )}
 
       {/* WebDAV sync conflict modal (global: manual sync + auto-sync) */}
-      {webdav.conflict && (
+      {!isLocked && webdav.conflict && (
         <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={webdav.dismissConflict}>
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 text-left" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-sm font-black text-slate-800">{t("同步冲突")}</h3>
@@ -3015,7 +3169,7 @@ export default function App() {
         error={updateError}
         onClose={() => setUpdateModalOpen(false)}
         onInstall={handleInstallUpdate}
-        onOpenRelease={() => openUrl(`https://github.com/NovanJex/SecureVault/releases/tag/v${updaterAvailable?.version || ""}`)}
+        onOpenRelease={() => shellOpen(`https://github.com/NovanJex/SecureVault/releases/tag/v${updaterAvailable?.version || ""}`)}
       />
     </div>
   );

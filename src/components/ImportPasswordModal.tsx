@@ -1,6 +1,6 @@
 // ImportPasswordModal — 导入备份密码输入弹窗
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Lock, Eye, EyeOff, ShieldAlert, RefreshCw } from "lucide-react";
 import { motion } from "motion/react";
 import { t } from "../i18n";
@@ -21,9 +21,18 @@ export const ImportPasswordModal: React.FC<ImportPasswordModalProps> = ({
   onSubmit, onCancel,
 }) => {
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isDeriving) onCancel();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isDeriving, onCancel]);
+
   return (
-  <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
-    <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-sm w-full shadow-2xl relative font-sans">
+  <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" onClick={() => { if (!isDeriving) onCancel(); }}>
+    <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-sm w-full shadow-2xl relative font-sans" onClick={(e) => e.stopPropagation()}>
       <div className="flex items-center space-x-2.5 text-indigo-600 mb-2">
         <Lock className="w-5 h-5 shrink-0" />
         <h3 className="text-sm font-bold text-slate-900">{t("备份文件解锁")}</h3>
@@ -38,6 +47,7 @@ export const ImportPasswordModal: React.FC<ImportPasswordModalProps> = ({
           <div className="relative">
             <input
               type={showPassword ? "text" : "password"}
+              autoFocus
               disabled={isDeriving}
               value={importPassword}
               onChange={(e) => { setImportPassword(e.target.value); }}

@@ -11,10 +11,21 @@ import {
   clearVault,
   type VaultPayload,
 } from "../utils/vaultStorage";
-import { encryptVault, decryptVault, deriveMasterKey, computeSha256 } from "../utils/tauriBridge";
+import { encryptVault, decryptVault, computeSha256, getWebdavConfig, saveWebdavConfig } from "../utils/tauriBridge";
 import { normalizeFolderName } from "../utils/vaultStorage";
 import { getVersion } from '@tauri-apps/api/app';
-import { t } from '../i18n';
+import { t, localizeError } from '../i18n';
+
+const KDF_STORAGE_KEY = "sv-kdf";
+
+function readSavedKdf(): "argon2id" | "pbkdf2" {
+  try {
+    const v = localStorage.getItem(KDF_STORAGE_KEY);
+    return v === "pbkdf2" ? "pbkdf2" : "argon2id";
+  } catch {
+    return "argon2id";
+  }
+}
 
 const EMPTY_VAULT: VaultPayload = {
   items: [],
@@ -59,7 +70,7 @@ export interface UseVaultReturn {
 export function useVault(): UseVaultReturn {
   // ===== 状态 =====
   const [isLocked, setIsLocked] = useState(true);
-  const [vaultLoaded, setVaultLoaded] = useState(true);
+  const [vaultLoaded, setVaultLoaded] = useState(false);
   const [isFirstTime, setIsFirstTime] = useState(false);
   const [isDeriving, setIsDeriving] = useState(false);
   const [derivationProgress, setDerivationProgress] = useState("");
@@ -72,9 +83,53 @@ export function useVault(): UseVaultReturn {
   const [vaultItems, setVaultItems] = useState<VaultItem[]>([]);
   const [folders, setFolders] = useState<VaultFolder[]>([]);
   const [autoLockTimeout, setAutoLockTimeout] = useState(15);
-  const [selectedKdf, setSelectedKdf] = useState<"argon2id" | "pbkdf2">("argon2id");
+  const [selectedKdf, setSelectedKdf] = useState<"argon2id" | "pbkdf2">(() => readSavedKdf());
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(KDF_STORAGE_KEY, selectedKdf);
+    } catch {
+      /* ignore */
+    }
+  }, [selectedKdf]);
 
   const pendingSaveRef = useRef<Promise<void> | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dirtyRef = useRef(false);
+  const skipNextAutoSaveRef = useRef(false);
+  const latestSaveArgsRef = useRef<{
+    masterKey: string;
+    salt: string;
+    payload: VaultPayload;
+  } | null>(null);
+
+  /** 立即将未落盘的防抖变更写入磁盘，并同步最新密文状态 */
+  const flushSave = useCallback(async () => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (pendingSaveRef.current) {
+      try { await pendingSaveRef.current; } catch { /* 忽略已记录的错误 */ }
+    }
+    if (!dirtyRef.current || !latestSaveArgsRef.current) return;
+
+    const args = latestSaveArgsRef.current;
+    dirtyRef.current = false;
+
+    const savePromise = (async () => {
+      try {
+        const newCiphertext = await saveVault(args.masterKey, args.salt, args.payload);
+        setStoredCiphertext(newCiphertext);
+      } catch (err) {
+        dirtyRef.current = true;
+        console.error("自动保存保险箱失败:", err);
+      }
+    })();
+    pendingSaveRef.current = savePromise;
+    await savePromise;
+    pendingSaveRef.current = null;
+  }, []);
 
   // ===== 启动加载 =====
   useEffect(() => {
@@ -89,36 +144,48 @@ export function useVault(): UseVaultReturn {
         }
       } catch (err) {
         console.error("加载保险箱文件失败:", err);
-        setIsFirstTime(true);
+        // 切勿在读取/解析异常时切到 isFirstTime，否则会诱导用户新建并覆盖原有 vault.enc
+        setUnlockError(localizeError(err));
       } finally {
         setVaultLoaded(true);
       }
     })();
   }, []);
 
-  // ===== 自动保存（debounce 500ms） =====
+  // ===== 自动保存（debounce 500ms，锁定前可强制 flush） =====
   useEffect(() => {
     if (!masterKey || isLocked || !vaultSalt) return;
+    if (skipNextAutoSaveRef.current) {
+      skipNextAutoSaveRef.current = false;
+      return;
+    }
 
-    const saveTimer = setTimeout(async () => {
-      const savePromise = (async () => {
-        try {
-          await saveVault(masterKey, vaultSalt, {
-            items: vaultItems,
-            folders,
-            autoLockTimeout,
-          });
-        } catch (err) {
-          console.error("自动保存保险箱失败:", err);
-        }
-      })();
-      pendingSaveRef.current = savePromise;
-      await savePromise;
-      pendingSaveRef.current = null;
+    dirtyRef.current = true;
+    latestSaveArgsRef.current = {
+      masterKey,
+      salt: vaultSalt,
+      payload: {
+        items: vaultItems,
+        folders,
+        autoLockTimeout,
+      },
+    };
+
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      void flushSave();
     }, 500);
 
-    return () => clearTimeout(saveTimer);
-  }, [vaultItems, folders, autoLockTimeout, masterKey, vaultSalt, isLocked]);
+    return () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
+  }, [vaultItems, folders, autoLockTimeout, masterKey, vaultSalt, isLocked, flushSave]);
 
   // ===== 保险箱生命周期 =====
 
@@ -142,7 +209,7 @@ export function useVault(): UseVaultReturn {
       setDerivationProgress(selectedKdf === "argon2id"
         ? t("🔐 正在创建保险箱（Argon2id，请稍候）…")
         : t("🔐 正在创建保险箱（PBKDF2，请稍候）…"));
-      const { salt, masterKey: key } = await createVaultFile(password, EMPTY_VAULT, selectedKdf);
+      const { salt, masterKey: key, ciphertext } = await createVaultFile(password, EMPTY_VAULT, selectedKdf);
 
       setDerivationProgress(t("🛡️ 正在加密数据…"));
       await delay(100);
@@ -153,8 +220,10 @@ export function useVault(): UseVaultReturn {
       setDerivationProgress(t("✅ 保险箱创建成功！"));
       await delay(100);
 
+      skipNextAutoSaveRef.current = true;
       setMasterKey(key);
       setVaultSalt(salt);
+      setStoredCiphertext(ciphertext);
       setIsDeriving(false);
       setIsLocked(false);
       setIsFirstTime(false);
@@ -180,19 +249,31 @@ export function useVault(): UseVaultReturn {
 
     try {
       setDerivationProgress(t("🔓 正在读取本地保险箱…"));
-      await delay(100);
+      // 始终从磁盘读取最新 vault.enc，避免解锁时误用内存中的旧密文导致数据回滚
+      const latestRaw = await loadVaultRaw();
+      const activeSalt = latestRaw?.salt || vaultSalt;
+      const activeCiphertext = latestRaw?.ciphertext || storedCiphertext;
+      if (!activeSalt || !activeCiphertext) {
+        throw new Error("ERR_STORAGE_EMPTY");
+      }
+      if (latestRaw) {
+        setVaultSalt(latestRaw.salt);
+        setStoredCiphertext(latestRaw.ciphertext);
+      }
+      await delay(50);
 
       setDerivationProgress(selectedKdf === "argon2id"
         ? t("🔐 正在验证主密码（Argon2id，请稍候）…")
         : t("🔐 正在验证主密码（PBKDF2，请稍候）…"));
-      const { masterKey: key, data } = await unlockVaultFile(password, vaultSalt, storedCiphertext, selectedKdf);
+      const { masterKey: key, data } = await unlockVaultFile(password, activeSalt, activeCiphertext, selectedKdf);
 
       setDerivationProgress(t("🔑 主密码正确"));
-      await delay(100);
+      await delay(50);
 
       setDerivationProgress(t("📂 正在加载保险箱数据…"));
-      await delay(100);
+      await delay(50);
 
+      skipNextAutoSaveRef.current = true;
       setMasterKey(key);
       setVaultItems((data.items || []).map((i) => ({ ...i, folder: normalizeFolderName(i.folder) })));
       setFolders(data.folders || []);
@@ -209,19 +290,25 @@ export function useVault(): UseVaultReturn {
     }
   }, [vaultSalt, storedCiphertext, selectedKdf]);
 
-  /** 锁定保险箱 — 等待保存完成后清除内存中的敏感数据 */
+  /** 锁定保险箱 — 先强制落盘所有待保存变更，再清除内存中的敏感数据 */
   const lockVault = useCallback(async () => {
-    if (pendingSaveRef.current) {
-      try { await pendingSaveRef.current; } catch { /* 忽略保存错误 */ }
-    }
+    await flushSave();
+    latestSaveArgsRef.current = null;
+    dirtyRef.current = false;
     setIsLocked(true);
     setMasterKey(null);
     setVaultItems([]);
     setFolders([]);
-  }, []);
+  }, [flushSave]);
 
   /** 强制重置 — 清除加密文件并重置所有状态 */
   const forceResetVault = useCallback(async () => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    dirtyRef.current = false;
+    latestSaveArgsRef.current = null;
     await clearVault();
     setVaultItems([]);
     setFolders([]);
@@ -238,7 +325,11 @@ export function useVault(): UseVaultReturn {
     newPass: string,
     newKdf?: "argon2id" | "pbkdf2"
   ) => {
-    if (!vaultSalt || !storedCiphertext) {
+    await flushSave();
+    const latestRaw = await loadVaultRaw();
+    const activeSalt = latestRaw?.salt || vaultSalt;
+    const activeCiphertext = latestRaw?.ciphertext || storedCiphertext;
+    if (!activeSalt || !activeCiphertext) {
       throw new Error(t("保险箱未初始化，无法修改主密码"));
     }
     if (!newPass.trim() || newPass.length < 8) {
@@ -248,22 +339,34 @@ export function useVault(): UseVaultReturn {
     const kdf = newKdf || selectedKdf;
 
     // 1. 用旧密码验证身份（尝试解密 vault，失败则抛异常）
-    await unlockVaultFile(oldPass, vaultSalt, storedCiphertext, selectedKdf);
+    await unlockVaultFile(oldPass, activeSalt, activeCiphertext, selectedKdf);
 
     // 2. 用新密码 + 新 salt 重新加密并保存
+    const oldKey = masterKey;
     const currentData: VaultPayload = { items: vaultItems, folders, autoLockTimeout };
-    const { salt: newSalt, masterKey: newKey } = await createVaultFile(newPass, currentData, kdf);
+    const { salt: newSalt, masterKey: newKey, ciphertext: newCiphertext } = await createVaultFile(newPass, currentData, kdf);
 
-    // 3. 重新读取 vault.enc 获取新密文（salt 同上，但密文必须同步获取）
-    const raw = await loadVaultRaw();
-    if (!raw) throw new Error(t("保险箱文件保存失败"));
+    // 2.5 若已配置 WebDAV 凭据，用新主密钥重新加密 passwordEnc，避免改密后同步失效
+    if (oldKey) {
+      try {
+        const wdCfg = await getWebdavConfig();
+        if (wdCfg?.passwordEnc && wdCfg.url) {
+          const wdPass = await decryptVault(wdCfg.passwordEnc, oldKey);
+          const reEncrypted = await encryptVault(wdPass, newKey);
+          await saveWebdavConfig(wdCfg.url, wdCfg.username, reEncrypted);
+        }
+      } catch (err) {
+        console.error("修改主密码后重新加密 WebDAV 凭据失败:", err);
+      }
+    }
 
-    // 4. 原子性更新所有相关状态
+    // 3. 原子性更新所有相关状态
+    skipNextAutoSaveRef.current = true;
     setMasterKey(newKey);
-    setVaultSalt(raw.salt);
-    setStoredCiphertext(raw.ciphertext);
+    setVaultSalt(newSalt);
+    setStoredCiphertext(newCiphertext);
     if (newKdf) setSelectedKdf(newKdf);
-  }, [vaultSalt, storedCiphertext, selectedKdf, vaultItems, folders, autoLockTimeout]);
+  }, [flushSave, masterKey, vaultSalt, storedCiphertext, selectedKdf, vaultItems, folders, autoLockTimeout]);
 
   // ===== 导入导出 =====
 

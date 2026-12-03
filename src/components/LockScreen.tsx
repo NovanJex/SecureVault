@@ -150,13 +150,15 @@ export const LockScreen: React.FC<LockScreenProps> = ({
                     <LockKeyhole className="w-4 h-4 absolute left-3 top-3.5 text-slate-400" />
                     <input
                       type={showRegisterPassword ? "text" : "password"}
+                      autoFocus
+                      disabled={isDeriving}
                       placeholder={t("设置至少 8 位主密码")}
                       value={enteredPassword}
                       onChange={(e) => setEnteredPassword(e.target.value)}
                       onKeyDown={(e) => setCapsLockOn(e.getModifierState?.("CapsLock") ?? false)}
                       onKeyUp={(e) => setCapsLockOn(e.getModifierState?.("CapsLock") ?? false)}
                       onBlur={() => setCapsLockOn(false)}
-                      className={`w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 py-3 text-xs text-slate-800 placeholder:text-slate-400/70 outline-none focus:border-blue-500/80 focus:ring-1 focus:ring-blue-500/30 transition-all font-sans ${capsLockOn ? "pr-[4.35rem]" : "pr-10"}`}
+                      className={`w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 py-3 text-xs text-slate-800 placeholder:text-slate-400/70 outline-none focus:border-blue-500/80 focus:ring-1 focus:ring-blue-500/30 transition-all font-sans disabled:opacity-60 disabled:cursor-not-allowed ${capsLockOn ? "pr-20" : "pr-10"}`}
                     />
                     {capsLockOn && (
                       <span className="absolute right-9 top-3.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-bold leading-none select-none">
@@ -255,12 +257,14 @@ export const LockScreen: React.FC<LockScreenProps> = ({
                     <LockKeyhole className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
                       type={showUnlockPassword ? "text" : "password"}
-                      autoFocus placeholder={t("输入主密码")}
+                      autoFocus
+                      disabled={isDeriving}
+                      placeholder={t("输入主密码")}
                       value={enteredPassword} onChange={(e) => setEnteredPassword(e.target.value)}
                       onKeyDown={(e) => setCapsLockOn(e.getModifierState?.("CapsLock") ?? false)}
                       onKeyUp={(e) => setCapsLockOn(e.getModifierState?.("CapsLock") ?? false)}
                       onBlur={() => setCapsLockOn(false)}
-                      className={`w-full h-[42px] py-0 leading-normal bg-slate-50 border border-slate-200 rounded-xl pl-9 text-xs text-slate-800 placeholder:text-slate-400/75 outline-none focus:border-blue-500/80 focus:ring-1 focus:ring-blue-500/30 transition-all font-sans ${capsLockOn ? "pr-20" : "pr-10"}`} />
+                      className={`w-full h-[42px] py-0 leading-normal bg-slate-50 border border-slate-200 rounded-xl pl-9 text-xs text-slate-800 placeholder:text-slate-400/75 outline-none focus:border-blue-500/80 focus:ring-1 focus:ring-blue-500/30 transition-all font-sans disabled:opacity-60 disabled:cursor-not-allowed ${capsLockOn ? "pr-20" : "pr-10"}`} />
                     {capsLockOn && (
                       <span className="absolute right-9 top-1/2 -translate-y-1/2 bg-amber-50 text-amber-600 border border-amber-200/80 rounded px-1.5 py-0.5 text-[10px] leading-none font-medium select-none pointer-events-none">
                         {t("大写")}

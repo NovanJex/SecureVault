@@ -5,7 +5,7 @@
 <h1 align="center">SecureVault</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.8.1-blue.svg" alt="version" />
+  <img src="https://img.shields.io/badge/version-1.8.2-blue.svg" alt="version" />
   <img src="https://img.shields.io/badge/Tauri-v2-FFC131?logo=tauri" alt="Tauri" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React" />
   <img src="https://img.shields.io/badge/Rust-🦀-orange?logo=rust" alt="Rust" />
@@ -243,6 +243,7 @@ npm run tauri build
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
+| `v1.8.2` | 2026-12-03 | 安全加固与数据完整性修复、导入兼容性完善、后台线程与交互优化；安装包元数据补全 |
 | `v1.8.1` | 2026-12-03 | 全新设置中心与关于弹窗、WebDAV 体验优化、创建/解锁/启动页重设计、生成器历史按模式隔离、Steam Guard 验证码、KeePass 字段保真 |
 | `v1.8.0` | 2026-11-11 | WebDAV 应用内同步、本地自动备份轮转、密码老化检测；移除自定义数据目录（由 WebDAV 同步替代） |
 | `v1.7.1` | 2026-11-04 | 应用内更新弹窗、启动自动检查与 NEW 徽章、「已是最新版本」弹窗、Release 资产精简、README 界面预览 |

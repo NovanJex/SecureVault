@@ -4,8 +4,8 @@ import React from "react";
 import { ShieldAlert, ShieldCheck, RefreshCw, AlertTriangle, Copy, EyeOff, Download, Clock } from "lucide-react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
-import { t, tf } from "../i18n";
-import { KNOWN_COMPROMISED } from "../hooks/useSecurityAudit";
+import { isZh, t, tf } from "../i18n";
+import { KNOWN_COMPROMISED, calculateStrength, parseUpdatedAtMs } from "../hooks/useSecurityAudit";
 import type { ToastType } from "../App";
 
 export interface SecurityAuditProps {
@@ -199,7 +199,7 @@ export const SecurityAudit: React.FC<SecurityAuditProps> = ({
                 {/* Weak passwords */}
                 <AlertSection title={tf.weakAlertTitle(weakCount)} icon={<AlertTriangle className="w-4 h-4 text-rose-500" />} count={weakCount}
                   emptyMsg={t("✨ 表现优秀！本地数据库中所有密码条目皆符合高强度标准。")}>
-                  {items.filter(i => i.password && i.strength === "weak").map(i => (
+                  {items.filter(i => i.password && !i.ignoreSecurityWarning && calculateStrength(i.password) === "weak").map(i => (
                     <AlertRow key={i.id} item={i} tag={t("高危")} tagColor="rose"
                       detail={tf.weakDetail(i.username || t("未知"), i.password?.length || 0)}
                       btnLabel={t("一键安全修补")} onAction={() => onFixItem(i.id)} />
@@ -209,8 +209,8 @@ export const SecurityAudit: React.FC<SecurityAuditProps> = ({
                 {/* Reused passwords */}
                 <AlertSection title={tf.reuseAlertTitle(reusedCount)} icon={<Copy className="w-4 h-4 text-amber-500" />} count={reusedCount}
                   emptyMsg={t("✨ 表现极佳！本地库中无密码重合交叉，有效防范撞库风险。")}>
-                  {items.filter(i => i.password && passMap[i.password] > 1).map(i => {
-                    const dupes = items.filter(v => v.password === i.password && v.id !== i.id).map(d => d.title).join("、");
+                  {items.filter(i => i.password && !i.ignoreSecurityWarning && passMap[i.password] > 1).map(i => {
+                    const dupes = items.filter(v => !v.ignoreSecurityWarning && v.password === i.password && v.id !== i.id).map(d => d.title).join(isZh ? "、" : ", ");
                     return (
                       <AlertRow key={i.id} item={i} tag={tf.reuseTimes(passMap[i.password!])} tagColor="amber"
                         detail={tf.reuseDetail(passMap[i.password!] - 1)}
@@ -223,7 +223,7 @@ export const SecurityAudit: React.FC<SecurityAuditProps> = ({
                 {/* Compromised */}
                 <AlertSection title={tf.compromisedAlertTitle(compromisedCount)} icon={<ShieldAlert className="w-4 h-4 text-rose-600" />} count={compromisedCount}
                   emptyMsg={t("✨ 表现合规！未碰撞到已公开泄漏的密码学特征备份。")}>
-                  {items.filter(i => (i.password === "password123" || i.password === "123456")).map(i => (
+                  {items.filter(i => i.password && !i.ignoreSecurityWarning && KNOWN_COMPROMISED.has(i.password.toLowerCase())).map(i => (
                     <AlertRow key={i.id} item={i} tag={t("高危已泄漏")} tagColor="rose" animate
                       detail={t("⚠️ 通用密码在 HIBP 本地备份集碰撞中已曝光")}
                       btnLabel={t("紧急一键安全重构")} onAction={() => onFixItem(i.id)} danger />
@@ -234,10 +234,11 @@ export const SecurityAudit: React.FC<SecurityAuditProps> = ({
                 <AlertSection title={tf.oldAlertTitle(oldCount)} icon={<Clock className="w-4 h-4 text-amber-500" />} count={oldCount}
                   emptyMsg={t("✨ 所有密码均在一年内更新过。")}>
                   {items.filter(i => {
-                    if (!i.updatedAt) return false;
-                    return Date.now() - new Date(i.updatedAt).getTime() > 365 * 24 * 60 * 60 * 1000;
+                    if (!i.password || i.ignoreSecurityWarning || !i.updatedAt) return false;
+                    const ts = parseUpdatedAtMs(i.updatedAt);
+                    return Number.isFinite(ts) && Date.now() - ts > 365 * 24 * 60 * 60 * 1000;
                   }).map(i => {
-                    const days = Math.floor((Date.now() - new Date(i.updatedAt!).getTime()) / (24 * 60 * 60 * 1000));
+                    const days = Math.floor((Date.now() - parseUpdatedAtMs(i.updatedAt)) / (24 * 60 * 60 * 1000));
                     return (
                       <AlertRow key={i.id} item={i} tag={t("老化")} tagColor="amber"
                         detail={tf.oldDetail(i.username || t("未知"), days)}
@@ -254,11 +255,11 @@ export const SecurityAudit: React.FC<SecurityAuditProps> = ({
                     </h4>
                     <div className="space-y-2.5">
                       {items.filter(i => i.ignoreSecurityWarning).map(i => (
-                        <div key={i.id} className="bg-slate-100/60 border border-slate-200/80 p-3.5 rounded-xl flex items-center justify-between shadow-sm">
-                          <div className="truncate pr-4 text-left">
-                            <div className="flex items-center space-x-2">
-                              <span className="text-xs font-bold text-slate-700">{i.title}</span>
-                              <span className="text-[9px] font-mono bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded font-bold">{t("已忽略")}</span>
+                        <div key={i.id} className="bg-slate-100/60 border border-slate-200/80 p-3.5 rounded-xl flex items-center justify-between gap-3 shadow-sm">
+                          <div className="min-w-0 flex-1 text-left">
+                            <div className="flex items-center space-x-2 min-w-0">
+                              <span className="text-xs font-bold text-slate-700 truncate">{i.title}</span>
+                              <span className="text-[9px] font-mono bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded font-bold shrink-0">{t("已忽略")}</span>
                             </div>
                             <p className="text-[10px] text-slate-400 mt-1 font-mono">{tf.diagState(i.strength === "weak" ? t("高危弱密码") : t("交叉重复复用"))}</p>
                           </div>
@@ -280,15 +281,32 @@ export const SecurityAudit: React.FC<SecurityAuditProps> = ({
 
 // ---- Sub-components ----
 
-const StatBox: React.FC<{ label: string; value: string; color?: string }> = ({ label, value, color }) => (
-  <div className="bg-white p-3 rounded-xl border border-slate-200">
-    <span className="text-[10px] text-slate-400 font-bold block flex items-center space-x-1">
-      {color && <span className={`w-1.5 h-1.5 rounded-full bg-${color}-500 shrink-0`}></span>}
-      <span>{label}</span>
-    </span>
-    <span className={`text-sm font-black font-mono mt-0.5 block ${color ? `text-${color}-600` : "text-slate-800"}`}>{value}</span>
-  </div>
-);
+const STAT_COLOR_STYLES: Record<string, { dot: string; text: string }> = {
+  rose: { dot: "bg-rose-500", text: "text-rose-600" },
+  amber: { dot: "bg-amber-500", text: "text-amber-600" },
+  emerald: { dot: "bg-emerald-500", text: "text-emerald-600" },
+  indigo: { dot: "bg-indigo-500", text: "text-indigo-600" },
+};
+
+const TAG_COLOR_STYLES: Record<string, string> = {
+  rose: "bg-rose-50 text-rose-600",
+  amber: "bg-amber-50 text-amber-600",
+  emerald: "bg-emerald-50 text-emerald-600",
+  indigo: "bg-indigo-50 text-indigo-600",
+};
+
+const StatBox: React.FC<{ label: string; value: string; color?: string }> = ({ label, value, color }) => {
+  const style = color ? STAT_COLOR_STYLES[color] : undefined;
+  return (
+    <div className="bg-white p-3 rounded-xl border border-slate-200">
+      <span className="text-[10px] text-slate-400 font-bold flex items-center space-x-1">
+        {style && <span className={`w-1.5 h-1.5 rounded-full ${style.dot} shrink-0`}></span>}
+        <span>{label}</span>
+      </span>
+      <span className={`text-sm font-black font-mono mt-0.5 block ${style ? style.text : "text-slate-800"}`}>{value}</span>
+    </div>
+  );
+};
 
 const AlertSection: React.FC<{
   title: string; icon: React.ReactNode; count: number; emptyMsg: string; children: React.ReactNode;
@@ -308,13 +326,13 @@ const AlertRow: React.FC<{
   tag: string; tagColor: string; animate?: boolean; detail: string;
   extraLine?: React.ReactNode; btnLabel: string; onAction: () => void; danger?: boolean;
 }> = ({ item, tag, tagColor, animate, detail, extraLine, btnLabel, onAction, danger }) => (
-  <div className="bg-white border border-slate-200/80 p-3.5 rounded-xl flex items-center justify-between shadow-sm hover:border-slate-300 transition-all">
-    <div className="truncate pr-4 text-left flex-1">
-      <div className="flex items-center space-x-2">
-        <span className="text-xs font-bold text-slate-800">{item.title}</span>
-        <span className={`text-[9px] font-mono bg-${tagColor}-50 text-${tagColor}-600 px-1.5 py-0.5 rounded font-bold ${animate ? "animate-pulse" : ""}`}>{tag}</span>
+  <div className="bg-white border border-slate-200/80 p-3.5 rounded-xl flex items-center justify-between gap-3 shadow-sm hover:border-slate-300 transition-all">
+    <div className="min-w-0 text-left flex-1">
+      <div className="flex items-center space-x-2 min-w-0">
+        <span className="text-xs font-bold text-slate-800 truncate">{item.title}</span>
+        <span className={`text-[9px] font-mono ${TAG_COLOR_STYLES[tagColor] || "bg-slate-100 text-slate-600"} px-1.5 py-0.5 rounded font-bold shrink-0 ${animate ? "animate-pulse" : ""}`}>{tag}</span>
       </div>
-      <p className="text-[10px] text-slate-500 mt-1 font-mono">{detail}</p>
+      <p className="text-[10px] text-slate-500 mt-1 font-mono truncate">{detail}</p>
       {extraLine}
     </div>
     <button type="button" onClick={onAction}

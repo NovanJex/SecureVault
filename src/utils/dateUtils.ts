@@ -2,10 +2,24 @@
 
 import { formatDateLocalized } from "../i18n";
 
-/** 到期判定：到期日当天 23:59:59 之前视为未过期 */
+/** 严格解析 YYYY-MM-DD 的当天 23:59:59.999 本地时间戳（拒绝如 2026-02-30 的静默滚月） */
+function parseExpiryEndMs(expiresAt?: string): number {
+  if (!expiresAt) return NaN;
+  const m = expiresAt.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return NaN;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const dt = new Date(year, month - 1, day, 23, 59, 59, 999);
+  if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) {
+    return NaN;
+  }
+  return dt.getTime();
+}
+
+/** 到期判定：到期日当天 23:59:59.999 之前视为未过期 */
 export function isExpired(expiresAt?: string): boolean {
-  if (!expiresAt) return false;
-  const t = new Date(expiresAt + "T23:59:59").getTime();
+  const t = parseExpiryEndMs(expiresAt);
   return Number.isFinite(t) && t < Date.now();
 }
 
@@ -16,11 +30,11 @@ export function isExpired(expiresAt?: string): boolean {
  * 用 floor 语义避免 -0：过期后立即返回负值
  */
 export function daysUntilExpiry(expiresAt: string): number {
-  const end = new Date(expiresAt + "T23:59:59").getTime();
+  const end = parseExpiryEndMs(expiresAt);
   if (!Number.isFinite(end)) return Infinity;
   const diff = end - Date.now();
   // 已过期（或正好到期瞬间）→ 用 floor 保证返回负值而非 -0
-  if (diff < 0) return Math.floor(diff / 86400000);
+  if (diff <= 0) return Math.floor(diff / 86400000);
   return Math.ceil(diff / 86400000);
 }
 

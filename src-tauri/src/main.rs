@@ -15,36 +15,41 @@ use tauri::{AppHandle, Manager};
 
 // 1. 双算法密钥派生：支持 Argon2id (推荐) 和 PBKDF2-SHA256
 //    kdf 参数: "argon2id" | "pbkdf2"（默认 "argon2id"）
+//    使用 spawn_blocking 在工作线程执行，避免 64MB Argon2id 阻塞主线程 UI
 #[tauri::command]
-fn derive_master_key(password: String, salt_b64: String, kdf: Option<String>) -> Result<String, String> {
-    let salt = BASE64.decode(salt_b64)
-        .map_err(|e| format!("ERR_SALT_B64: {}", e))?;
+async fn derive_master_key(password: String, salt_b64: String, kdf: Option<String>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let salt = BASE64.decode(salt_b64)
+            .map_err(|e| format!("ERR_SALT_B64: {}", e))?;
 
-    let mut key = [0u8; 32]; // 256-bit key
+        let mut key = [0u8; 32]; // 256-bit key
 
-    match kdf.as_deref() {
-        Some("pbkdf2") => {
-            // PBKDF2-HMAC-SHA256: 100,000 次迭代
-            pbkdf2_hmac::<Sha256>(
-                password.as_bytes(),
-                &salt,
-                100_000,
-                &mut key,
-            );
+        match kdf.as_deref() {
+            Some("pbkdf2") => {
+                // PBKDF2-HMAC-SHA256: 100,000 次迭代
+                pbkdf2_hmac::<Sha256>(
+                    password.as_bytes(),
+                    &salt,
+                    100_000,
+                    &mut key,
+                );
+            }
+            _ => {
+                // Argon2id (默认，推荐): 64MB 内存, 4 次迭代, 4 并行度
+                let argon2 = Argon2::new(
+                    Argon2id,
+                    Version::V0x13,
+                    Params::new(65_536, 4, 4, Some(Params::DEFAULT_OUTPUT_LEN)).map_err(|e| format!("ERR_KDF: {}", e))?,
+                );
+                argon2.hash_password_into(password.as_bytes(), &salt, &mut key)
+                    .map_err(|e| format!("ERR_KDF: {}", e))?;
+            }
         }
-        _ => {
-            // Argon2id (默认，推荐): 64MB 内存, 4 次迭代, 4 并行度
-            let argon2 = Argon2::new(
-                Argon2id,
-                Version::V0x13,
-                Params::new(65_536, 4, 4, Some(Params::DEFAULT_OUTPUT_LEN)).map_err(|e| format!("ERR_KDF: {}", e))?,
-            );
-            argon2.hash_password_into(password.as_bytes(), &salt, &mut key)
-                .map_err(|e| format!("ERR_KDF: {}", e))?;
-        }
-    }
 
-    Ok(BASE64.encode(key))
+        Ok(BASE64.encode(key))
+    })
+    .await
+    .map_err(|e| format!("ERR_KDF: {}", e))?
 }
 
 // 2. AES-256-GCM 硬件加速高安全级别加密
@@ -110,10 +115,8 @@ fn decrypt_vault(ciphertext_b64: String, key_b64: String) -> Result<String, Stri
         .map_err(|e| format!("ERR_UTF8: {}", e))
 }
 
-// ---------- 数据目录配置 ----------
-// 自定义数据目录持久化在 app_config_dir/config.json 的 dataDir 字段；
-// 未配置时回退到系统 AppData（保持旧行为）。
-// 该配置文件必须放在固定位置（不能放进数据目录本身），否则切换目录后无法找到配置。
+// ---------- 应用配置文件（app_config_dir/config.json） ----------
+// 存储 WebDAV 同步配置等非保险箱本体的应用级配置。
 
 fn config_file_path(app: &AppHandle) -> Result<PathBuf, String> {
     let mut path = app.path().app_config_dir()
@@ -147,27 +150,42 @@ fn get_vault_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("vault.enc"))
 }
 
-// 4. 原子写入：先写临时文件，成功后再原子重命名，防止写入中断导致数据损坏
+// 4. 原子写入：先写独立临时文件并 sync_all，成功后再原子重命名，防止并发覆盖或写入中断导致数据损坏
 #[tauri::command]
 fn save_vault_file(app: AppHandle, ciphertext_b64: String) -> Result<(), String> {
     let file_path = get_vault_path(&app)?;
-    let tmp_path = file_path.with_extension("enc.tmp");
+    let rand_suffix: u32 = rand::random();
+    let tmp_name = format!("vault.{}-{:08x}.enc.tmp", std::process::id(), rand_suffix);
+    let tmp_path = file_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join(tmp_name);
 
-    // 写入临时文件
-    let mut file = File::create(&tmp_path)
-        .map_err(|e| format!("ERR_TMP_CREATE: {}", e))?;
-    file.write_all(ciphertext_b64.as_bytes())
-        .map_err(|e| format!("ERR_TMP_WRITE: {}", e))?;
-    file.flush()
-        .map_err(|e| format!("ERR_FLUSH: {}", e))?;
-    drop(file);
+    // 写入临时文件并强制刷盘
+    let write_res = (|| -> Result<(), String> {
+        let mut file = File::create(&tmp_path)
+            .map_err(|e| format!("ERR_TMP_CREATE: {}", e))?;
+        file.write_all(ciphertext_b64.as_bytes())
+            .map_err(|e| format!("ERR_TMP_WRITE: {}", e))?;
+        file.flush()
+            .map_err(|e| format!("ERR_FLUSH: {}", e))?;
+        file.sync_all()
+            .map_err(|e| format!("ERR_FLUSH: {}", e))?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
 
     // 原子替换前：按需轮转本地备份（尽力而为，失败不影响主保存）
     backup_vault_if_due(&app, &file_path, false);
 
     // 原子替换
-    fs::rename(&tmp_path, &file_path)
-        .map_err(|e| format!("ERR_RENAME: {}", e))?;
+    if let Err(e) = fs::rename(&tmp_path, &file_path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("ERR_RENAME: {}", e));
+    }
 
     Ok(())
 }
@@ -262,12 +280,13 @@ fn url_encode(s: &str) -> String {
         .collect()
 }
 
-/// Base32 密钥归一化：去空格/连字符/padding、转大写（兼容各站点展示格式）
+/// Base32 密钥归一化：去所有空白字符/连字符/padding、转大写（兼容各站点展示格式）
 fn normalize_totp_secret(secret: &str) -> String {
     secret
-        .trim()
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .collect::<String>()
         .to_uppercase()
-        .replace([' ', '-', '\t'], "")
         .trim_end_matches('=')
         .to_string()
 }
@@ -344,7 +363,13 @@ fn parse_iso_dt(s: &str) -> Option<chrono::NaiveDateTime> {
 }
 
 #[tauri::command]
-fn export_kdbx(path: String, items_json: String, password: String) -> Result<(), String> {
+async fn export_kdbx(path: String, items_json: String, password: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || export_kdbx_sync(path, items_json, password))
+        .await
+        .map_err(|e| format!("ERR_KDBX_SAVE: {}", e))?
+}
+
+fn export_kdbx_sync(path: String, items_json: String, password: String) -> Result<(), String> {
     use keepass::config::{DatabaseConfig, DatabaseVersion, KdfConfig};
     use keepass::db::{Database, Entry, Group, History, Value};
     use keepass::DatabaseKey;
@@ -354,8 +379,6 @@ fn export_kdbx(path: String, items_json: String, password: String) -> Result<(),
         .map_err(|e| format!("ERR_CRED_PARSE: {}", e))?;
     let items = data.get("items").and_then(|v| v.as_array()).cloned().unwrap_or_default();
 
-    let mut config = DatabaseConfig::default();
-    config.version = DatabaseVersion::KDB4(1);
     // Argon2id: 与 SecureVault 主加密栈同参数 (64 MiB / 4 轮 / 4 并行)
     // version 类型来自 rust-argon2（keepass 内部依赖，lib 名同为 argon2，不可直接依赖），
     // 通过匹配默认配置取得，避免同名 lib 冲突
@@ -363,11 +386,15 @@ fn export_kdbx(path: String, items_json: String, password: String) -> Result<(),
         KdfConfig::Argon2 { version, .. } | KdfConfig::Argon2id { version, .. } => version,
         KdfConfig::Aes { .. } => unreachable!("默认 KDF 为 Argon2"),
     };
-    config.kdf_config = KdfConfig::Argon2id {
-        iterations: 4,
-        memory: 65_536, // KiB = 64 MiB
-        parallelism: 4,
-        version: default_version,
+    let config = DatabaseConfig {
+        version: DatabaseVersion::KDB4(1),
+        kdf_config: KdfConfig::Argon2id {
+            iterations: 4,
+            memory: 65_536, // KiB = 64 MiB
+            parallelism: 4,
+            version: default_version,
+        },
+        ..DatabaseConfig::default()
     };
 
     let mut db = Database::new(config);
@@ -417,7 +444,7 @@ fn export_kdbx(path: String, items_json: String, password: String) -> Result<(),
                 }
                 entry.fields.insert("卡号".into(), Value::Unprotected(get_str(item, "cardNumber")));
                 entry.fields.insert("有效期".into(), Value::Unprotected(get_str(item, "cardExpiry")));
-                entry.fields.insert("CVV".into(), Value::Unprotected(get_str(item, "cardCvv")));
+                entry.fields.insert("CVV".into(), Value::Protected(SecStr::from(get_str(item, "cardCvv"))));
             } else if item_type == "identity" {
                 let i_name = get_str(item, "identityName");
                 let i_email = get_str(item, "identityEmail");
@@ -456,15 +483,28 @@ fn export_kdbx(path: String, items_json: String, password: String) -> Result<(),
                     }
                 }
             }
-            // TOTP 密钥 → KeePass 生态标准 otp 字段（otpauth:// 格式，label 需 URL 编码）
-            let otp = normalize_totp_secret(&get_str(item, "otpSecret"));
-            if !otp.is_empty() {
-                let otp_url = format!(
-                    "otpauth://totp/{}?secret={}&issuer=SecureVault",
-                    url_encode(&get_str(item, "title")),
-                    otp
-                );
-                entry.fields.insert("otp".into(), Value::Unprotected(otp_url));
+            // TOTP 密钥 → KeePass 生态标准 otp 字段（使用 Protected 内层加密保护）
+            let raw_otp = get_str(item, "otpSecret");
+            let trimmed_otp = raw_otp.trim();
+            if !trimmed_otp.is_empty() {
+                let is_steam = trimmed_otp.len() >= 8 && trimmed_otp[..8].eq_ignore_ascii_case("steam://");
+                let otp_norm = normalize_totp_secret(if is_steam { &trimmed_otp[8..] } else { trimmed_otp });
+                if !otp_norm.is_empty() {
+                    let otp_url = if is_steam {
+                        format!(
+                            "otpauth://totp/{}?secret={}&digits=5&period=30&encoder=steam&issuer=Steam",
+                            url_encode(&get_str(item, "title")),
+                            otp_norm
+                        )
+                    } else {
+                        format!(
+                            "otpauth://totp/{}?secret={}&issuer=SecureVault",
+                            url_encode(&get_str(item, "title")),
+                            otp_norm
+                        )
+                    };
+                    entry.fields.insert("otp".into(), Value::Protected(SecStr::from(otp_url)));
+                }
             }
             // 到期日期 → KeePass 标准 ExpiryTime
             let expires = get_str(item, "expiresAt");
@@ -519,7 +559,13 @@ fn export_kdbx(path: String, items_json: String, password: String) -> Result<(),
 // 11. 导入 KeePass KDBX 数据库文件
 //     返回前端可解析的 JSON: { items: [...], folders: [...] }
 #[tauri::command]
-fn import_kdbx(path: String, password: String) -> Result<String, String> {
+async fn import_kdbx(path: String, password: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || import_kdbx_sync(path, password))
+        .await
+        .map_err(|e| format!("ERR_KDBX_DECRYPT: {}", e))?
+}
+
+fn import_kdbx_sync(path: String, password: String) -> Result<String, String> {
     use keepass::db::{Database, Group, Value};
     use keepass::DatabaseKey;
     use std::collections::BTreeSet;
@@ -771,17 +817,21 @@ struct WebDavDownload {
     stat: WebDavStat,
 }
 
-/// 仅允许 https://（本地开发测试允许 http://localhost / 127.0.0.1）
-fn validate_webdav_url(url: &str) -> Result<(), String> {
+/// 仅允许 https://（本地开发测试仅允许精确主机 http://localhost 或 http://127.0.0.1）
+fn validate_webdav_url(url: &str) -> Result<reqwest::Url, String> {
     let u = url.trim();
     if u.is_empty() {
         return Err("ERR_WEBDAV_URL: 请填写服务器文件地址".to_string());
     }
-    if u.starts_with("https://")
-        || u.starts_with("http://localhost")
-        || u.starts_with("http://127.0.0.1")
-    {
-        return Ok(());
+    let parsed = reqwest::Url::parse(u)
+        .map_err(|_| "ERR_WEBDAV_URL: 仅支持 https:// 服务器地址（本地测试除外）".to_string())?;
+    let scheme = parsed.scheme();
+    let host = parsed.host_str().unwrap_or("");
+    if scheme == "https" && !host.is_empty() {
+        return Ok(parsed);
+    }
+    if scheme == "http" && matches!(host, "localhost" | "127.0.0.1") {
+        return Ok(parsed);
     }
     Err("ERR_WEBDAV_URL: 仅支持 https:// 服务器地址（本地测试除外）".to_string())
 }
@@ -791,25 +841,21 @@ fn validate_webdav_url(url: &str) -> Result<(), String> {
 /// - 最后一段不含 `.`（目录名）或纯域名 → 拼接 `/vault.enc`
 /// - 已包含扩展名（如 `vault.enc`）→ 原样返回
 fn normalize_webdav_url(url: &str) -> Result<String, String> {
-    validate_webdav_url(url)?;
-    let u = url.trim();
-    if u.ends_with('/') {
-        return Ok(format!("{}vault.enc", u));
+    let mut parsed = validate_webdav_url(url)?;
+    let path = parsed.path().to_string();
+    if path.is_empty() || path == "/" {
+        parsed.set_path("/vault.enc");
+        return Ok(parsed.to_string());
     }
-    // 取 scheme:// 之后的路径部分
-    let after_scheme = u.split_once("://").map(|(_, rest)| rest).unwrap_or("");
-    let last_segment = match after_scheme.find('/') {
-        None => "", // 纯域名，无路径
-        Some(idx) => after_scheme[idx..]
-            .trim_end_matches('/')
-            .rsplit('/')
-            .next()
-            .unwrap_or(""),
-    };
+    if path.ends_with('/') {
+        parsed.set_path(&format!("{}vault.enc", path));
+        return Ok(parsed.to_string());
+    }
+    let last_segment = path.rsplit('/').next().unwrap_or("");
     if last_segment.is_empty() || !last_segment.contains('.') {
-        return Ok(format!("{}/vault.enc", u));
+        parsed.set_path(&format!("{}/vault.enc", path));
     }
-    Ok(u.to_string())
+    Ok(parsed.to_string())
 }
 
 fn webdav_client() -> Result<reqwest::Client, String> {
@@ -1163,6 +1209,8 @@ mod webdav_url_tests {
     #[test]
     fn rejects_non_https() {
         assert!(normalize_webdav_url("http://dav.example.com/vault.enc").is_err());
+        assert!(normalize_webdav_url("http://localhost.evil.com/vault.enc").is_err());
+        assert!(normalize_webdav_url("http://127.0.0.1.evil.com/vault.enc").is_err());
         assert!(normalize_webdav_url("ftp://dav.example.com/vault.enc").is_err());
         assert!(normalize_webdav_url("").is_err());
     }

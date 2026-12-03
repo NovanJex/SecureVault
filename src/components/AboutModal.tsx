@@ -1,6 +1,6 @@
 // AboutModal.tsx — 关于弹窗（v1.8.1 定稿）
 // 品牌头卡 + 4 项入口 + 4 个结构化二级子页面 + 底部开源仓库胶囊按钮。
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FC, ReactNode } from "react";
 import {
   FileText, Lock, Code, MessageCircle, AlertTriangle, ChevronRight,
@@ -47,13 +47,35 @@ const InfoCard: FC<{ title: string; desc: string }> = ({ title, desc }) => {
 export default function AboutModal({ open, onClose, version }: AboutModalProps) {
   const [view, setView] = useState<AboutView>("main");
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (open) {
       setView("main");
       setCopied(false);
     }
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
   }, [open]);
+
+  // Escape：子视图先回退到主视图，主视图再关闭弹窗
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (view !== "main") {
+        setView("main");
+      } else {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, view, onClose]);
 
   if (!open) return null;
 
@@ -61,7 +83,11 @@ export default function AboutModal({ open, onClose, version }: AboutModalProps) 
     try {
       await writeText(FEEDBACK_EMAIL);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        setCopied(false);
+        copyTimerRef.current = null;
+      }, 2000);
     } catch {
       /* 剪贴板不可用时静默 */
     }

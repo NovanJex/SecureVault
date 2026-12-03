@@ -1,5 +1,5 @@
 /**
- * Password Manager & PRD Hub Types
+ * SecureVault Core Types
  */
 
 export type ItemType = "login" | "card" | "note" | "identity";
@@ -52,10 +52,4 @@ export interface PasswordConfig {
   useNumbers: boolean;
   useSymbols: boolean;
   excludeConfuse: boolean;
-}
-
-export interface ChatMessage {
-  role: "user" | "model";
-  text: string;
-  timestamp: string;
 }

@@ -1,8 +1,8 @@
 // WebDavCard.tsx — WebDAV 云端同步区块（v1.8.1 设置中心方案 A）
 // 作为「同步与备份」分组卡内的无外框区块渲染：状态胶囊 + 自动同步 + 预设 + 图文指引 + 表单 + 操作栏。
 import { useMemo, useState } from "react";
-import { ChevronDown, Cloud, RefreshCw } from "lucide-react";
-import { t } from "../i18n";
+import { ChevronDown, Cloud, Eye, EyeOff, RefreshCw } from "lucide-react";
+import { isZh, t } from "../i18n";
 import { normalizeWebdavUrl } from "../utils/webdavUrl";
 import type { WebDavSyncState } from "../hooks/useWebDavSync";
 
@@ -15,25 +15,29 @@ const SERVICE_TABS = [
   {
     id: "generic",
     labelKey: "通用 WebDAV",
-    placeholder: "https://dav.example.com/dav/文件夹/",
+    placeholderZh: "https://dav.example.com/dav/文件夹/",
+    placeholderEn: "https://dav.example.com/dav/folder/",
     hintKey: "填写云盘目录地址即可，会自动保存加密同步文件。",
   },
   {
     id: "nextcloud",
     labelKey: "Nextcloud",
-    placeholder: "https://cloud.example.com/remote.php/dav/files/用户名/",
+    placeholderZh: "https://cloud.example.com/remote.php/dav/files/用户名/",
+    placeholderEn: "https://cloud.example.com/remote.php/dav/files/username/",
     hintKey: "地址需包含 /remote.php/dav/files/用户名/",
   },
   {
     id: "nas",
     labelKey: "NAS",
-    placeholder: "https://nas.local:5006/文件夹/",
+    placeholderZh: "https://nas.local:5006/文件夹/",
+    placeholderEn: "https://nas.local:5006/folder/",
     hintKey: "群晖等 NAS 的端口与路径以后台显示为准",
   },
   {
     id: "nutstore",
     labelKey: "坚果云",
-    placeholder: "https://dav.jianguoyun.com/dav/文件夹/",
+    placeholderZh: "https://dav.jianguoyun.com/dav/文件夹/",
+    placeholderEn: "https://dav.jianguoyun.com/dav/folder/",
     hintKey: "需在账户信息中生成应用密码",
   },
 ] as const;
@@ -69,9 +73,9 @@ function SetupGuideSvg() {
 }
 
 const INPUT_CLASS =
-  "w-full bg-slate-50 focus:bg-white border border-slate-200 focus:border-indigo-500 rounded-xl px-3.5 py-2 text-xs text-slate-800 outline-none transition";
+  "w-full bg-slate-50 focus:bg-white border border-slate-200 focus:border-indigo-500 rounded-lg px-3 py-1.5 text-xs text-slate-800 outline-none transition";
 const OUTLINE_BTN =
-  "px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed";
+  "px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed";
 
 export default function WebDavCard({ webdav }: WebDavCardProps) {
   const {
@@ -84,6 +88,7 @@ export default function WebDavCard({ webdav }: WebDavCardProps) {
   const [serviceTab, setServiceTab] = useState<(typeof SERVICE_TABS)[number]["id"]>("generic");
   // 仅「立即同步」自身的进行中状态：避免测试/保存时同步按钮文字与宽度抖动
   const [syncing, setSyncing] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const tab = SERVICE_TABS.find((s) => s.id === serviceTab) ?? SERVICE_TABS[0];
 
@@ -109,35 +114,35 @@ export default function WebDavCard({ webdav }: WebDavCardProps) {
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <p className="text-sm font-semibold text-slate-900">{t("WebDAV 云端同步")}</p>
+              <p className="text-xs font-bold text-slate-900">{t("WebDAV 云端同步")}</p>
               {configured ? (
-                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70 text-xs font-medium">
+                <span className="px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70 text-[10px] font-medium">
                   {t("已连接")}
                 </span>
               ) : (
-                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-xs font-medium">
+                <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-medium">
                   {t("未配置")}
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">{t("在多台设备间加密同步密码，支持手机与电脑双向同步，兼容主流网盘或私有 NAS。")}</p>
+            <p className="text-[11px] text-slate-500 mt-0.5">{t("在多台设备间加密同步密码，支持手机与电脑双向同步，兼容主流网盘或私有 NAS。")}</p>
           </div>
         </div>
         <div
-          className="flex items-center gap-2.5 bg-slate-50 border border-slate-200/70 rounded-xl px-3 py-1.5"
+          className="flex items-center gap-2 bg-slate-50 border border-slate-200/70 rounded-lg px-2.5 py-1"
           title={t("启动或修改凭证后自动与云端保持一致")}
         >
-          <span className="text-xs font-medium text-slate-600">{t("自动同步")}</span>
+          <span className="text-[11px] font-medium text-slate-600">{t("自动同步")}</span>
           <button
             type="button"
             role="switch"
             aria-checked={autoSync}
             onClick={toggleAutoSync}
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${autoSync ? "bg-indigo-600" : "bg-slate-300"}`}
+            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${autoSync ? "bg-indigo-600" : "bg-slate-300"}`}
             title={autoSync ? t("点击关闭自动同步") : t("点击开启自动同步")}
           >
             <span
-              className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${autoSync ? "translate-x-5" : "translate-x-0.5"}`}
+              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${autoSync ? "translate-x-4" : "translate-x-0.5"}`}
             />
           </button>
         </div>
@@ -145,13 +150,13 @@ export default function WebDavCard({ webdav }: WebDavCardProps) {
 
       {/* 常用服务参考格式 + 图文指引开关 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex flex-wrap items-center gap-1 bg-slate-100/90 p-1 rounded-xl">
+        <div className="inline-flex flex-wrap items-center gap-1 bg-slate-100/90 p-0.5 rounded-lg">
           {SERVICE_TABS.map((s) => (
             <button
               key={s.id}
               type="button"
               onClick={() => setServiceTab(s.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
                 serviceTab === s.id
                   ? "bg-white text-indigo-600 shadow-sm"
                   : "text-slate-600 hover:text-slate-900"
@@ -164,7 +169,7 @@ export default function WebDavCard({ webdav }: WebDavCardProps) {
         <button
           type="button"
           onClick={() => setGuideOpen((v) => !v)}
-          className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 flex items-center gap-1 cursor-pointer"
+          className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 flex items-center gap-1 cursor-pointer"
         >
           <span>{guideOpen ? t("收起图文指引") : t("不知道怎么填？查看通用图文指引")}</span>
           <ChevronDown className={`w-3.5 h-3.5 transition-transform ${guideOpen ? "rotate-180" : ""}`} />
@@ -197,17 +202,17 @@ export default function WebDavCard({ webdav }: WebDavCardProps) {
       {/* 表单 */}
       <div className="space-y-3">
         <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1">{t("服务器地址")}</label>
+          <label className="block text-[11px] font-medium text-slate-600 mb-1">{t("服务器地址")}</label>
           <input
             type="text"
             value={form.url}
             onChange={(e) => setForm((f) => ({ ...f, url: e.target.value }))}
-            placeholder={tab.placeholder}
+            placeholder={isZh ? tab.placeholderZh : tab.placeholderEn}
             className={INPUT_CLASS}
             spellCheck={false}
           />
           {/* 单行动态提示：地址非空显示实际同步文件，否则显示当前预设提示 */}
-          <p className="mt-1.5 text-xs text-slate-400 truncate" title={urlFilled ? normalizedPreview : t(tab.hintKey)}>
+          <p className="mt-1 text-[11px] text-slate-400 truncate" title={urlFilled ? normalizedPreview : t(tab.hintKey)}>
             {urlFilled ? (
               <>
                 {t("实际同步文件：")}
@@ -220,7 +225,7 @@ export default function WebDavCard({ webdav }: WebDavCardProps) {
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">{t("用户名")}</label>
+            <label className="block text-[11px] font-medium text-slate-600 mb-1">{t("用户名")}</label>
             <input
               type="text"
               value={form.username}
@@ -232,15 +237,25 @@ export default function WebDavCard({ webdav }: WebDavCardProps) {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">{t("应用专用密码")}</label>
-            <input
-              type="password"
-              value={form.password}
-              onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-              placeholder={hasSavedPassword ? t("留空则沿用已保存的密码") : t("应用专用密码")}
-              className={INPUT_CLASS}
-              autoComplete="new-password"
-            />
+            <label className="block text-[11px] font-medium text-slate-600 mb-1">{t("应用专用密码")}</label>
+            <div className="relative">
+              <input
+                type={showPassword ? "text" : "password"}
+                value={form.password}
+                onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+                placeholder={hasSavedPassword ? t("留空则沿用已保存的密码") : t("应用专用密码")}
+                className={`${INPUT_CLASS} pr-9`}
+                autoComplete="new-password"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-600 transition-colors cursor-pointer"
+                title={showPassword ? t("隐藏密码") : t("显示密码")}
+              >
+                {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -259,7 +274,7 @@ export default function WebDavCard({ webdav }: WebDavCardProps) {
               }
             }}
             disabled={busy || loading || !configured}
-            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:cursor-not-allowed"
+            className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:cursor-not-allowed"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>{t("立即同步")}</span>
@@ -272,7 +287,7 @@ export default function WebDavCard({ webdav }: WebDavCardProps) {
           </button>
           {/* 同步进行中状态：出现在按钮行末尾，不影响按钮位置与卡片高度 */}
           {syncing && (
-            <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-slate-500 whitespace-nowrap">
+            <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 whitespace-nowrap">
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
               <span>{t("正在同步...")}</span>
             </span>

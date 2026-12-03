@@ -165,7 +165,7 @@ export const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({
                   <div className="flex items-center space-x-2 shrink-0 pt-0.5">
                     <button type="button" onClick={onGenerate} className="text-slate-500 hover:text-white transition-colors cursor-pointer" title={t("重新生成")}>
                       <RefreshCw className="w-3.5 h-3.5" /></button>
-                    <button type="button" onClick={() => { onCopy(generatedPass, t("生成的密码")); onSaveToHistory(); }} className="text-slate-500 hover:text-white transition-colors cursor-pointer" title={t("复制密码")}>
+                    <button type="button" disabled={!generatedPass} onClick={() => { if (!generatedPass) return; onCopy(generatedPass, t("生成的密码")); onSaveToHistory(); }} className="text-slate-500 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer" title={t("复制密码")}>
                       <Copy className="w-3.5 h-3.5" /></button>
                   </div>
                 </div>
@@ -201,8 +201,8 @@ export const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({
                 {generatorHistory.length > 0 ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 overflow-y-auto h-full pr-1 content-start">
                     {generatorHistory.map((pass, idx) => (
-                      <div key={idx} className="bg-slate-50 hover:bg-slate-100/80 px-2.5 py-2 rounded-lg border border-slate-100 flex items-center justify-between font-mono text-[10px] select-all shadow-sm transition-colors group text-left h-fit">
-                        <span className="truncate pr-4 text-slate-600 font-mono">{pass}</span>
+                      <div key={idx} className="bg-slate-50 hover:bg-slate-100/80 px-2.5 py-2 rounded-lg border border-slate-100 flex items-center justify-between font-mono text-[10px] shadow-sm transition-colors group text-left h-fit">
+                        <span className="truncate pr-4 text-slate-600 font-mono select-all">{pass}</span>
                         <button type="button" onClick={() => onCopy(pass, t("历史密码"))}
                           className="text-slate-400 hover:text-indigo-600 shrink-0 transition-colors opacity-0 group-hover:opacity-100 cursor-pointer p-0.5" title={t("复制此密码")}>
                           <Copy className="w-3.5 h-3.5" /></button>
