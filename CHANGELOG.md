@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## v1.8.3 (2026-12-03)
+
+### 🔧 修复
+
+- 启动自动检查更新不再受 24 小时节流限制：每次打开应用都会静默检查，发布新版本后重新打开即可在设置入口看到 NEW 徽标和可用更新
+- 手动检查更新行为不变；Linux 仍通过 AppImageUpdate 更新
+
+---
+
 ## v1.8.2 (2026-12-03)
 
 ### 🔧 修复

@@ -4,6 +4,15 @@ English release notes. Only versions with English notes are listed here (startin
 
 ---
 
+## v1.8.3 (2026-12-03)
+
+### 🔧 Fixed
+
+- Startup update checks are no longer throttled to once every 24 hours; each launch performs a silent check, so the NEW badge and available update appear right after a release
+- Manual checks are unchanged; Linux continues to use AppImageUpdate
+
+---
+
 ## v1.8.2 (2026-12-03)
 
 ### 🔧 Fixed

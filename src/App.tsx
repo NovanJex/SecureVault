@@ -271,19 +271,13 @@ export default function App() {
   }, []);
   const isLinuxPlatform = navigator.platform.toLowerCase().includes("linux");
 
-  // 启动即静默检查更新（不等解锁；24h 节流；Linux 走 AppImageUpdate 不检查，失败静默）
-  // 结果存入 state，解锁进入主界面后设置图标直接显示 NEW 徽章
+  // 每次启动静默检查更新（不等解锁；Linux 走 AppImageUpdate 不检查，失败静默）
+  // 不做 24h 节流：发布新版本后，重新打开应用即可发现更新并显示 NEW 徽章
   useEffect(() => {
     if (isLinuxPlatform) return;
-    const CHECK_INTERVAL = 24 * 60 * 60 * 1000;
-    try {
-      const last = Number(localStorage.getItem("sv-last-update-check") || 0);
-      if (Date.now() - last < CHECK_INTERVAL) return;
-    } catch { /* localStorage 不可用时按未检查处理 */ }
     const timer = setTimeout(async () => {
       try {
         const update = await check();
-        try { localStorage.setItem("sv-last-update-check", String(Date.now())); } catch { /* ignore */ }
         if (update) {
           setUpdaterAvailable({ version: update.version, body: update.body || "" });
         }
