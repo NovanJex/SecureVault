@@ -35,12 +35,12 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({ data, on
             </>
           ) : (
             <>
-              {t("确定要从本端安全沙箱中彻底")} <strong className="text-rose-600">{t("物理擦除并覆写粉碎")}</strong> {t("密码凭证")} <strong className="text-slate-800">「{data.name}」</strong> {t("吗？此安全擦除操作不可逆，数据粉碎后无法恢复。")}
+              {t("确定要彻底")} <strong className="text-rose-600">{t("删除")}</strong> {t("密码凭证")} <strong className="text-slate-800">「{data.name}」</strong> {t("此操作不可撤销，无法恢复。")}
             </>
           )
         ) : (
           <>
-            {t("确定要删除本地分类文件夹")} <strong className="text-slate-800">「{data.name}」</strong>{t("吗？删除后，其中的凭证条目将自动归为未分类。")}
+            {t("确定要删除本地分类文件夹")} <strong className="text-slate-800">「{data.name}」</strong>{t("吗？删除后，其中的凭证条目将自动归为「默认」。")}
           </>
         )}
       </p>

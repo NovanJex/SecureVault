@@ -41,6 +41,12 @@ export interface KdbxImportPayload {
 /** 卡号特征：13-19 位纯数字（可含空格） */
 const CARD_NUMBER_RE = /^[\d ]{13,19}$/;
 
+const VALID_TYPES: ItemType[] = ["login", "card", "note", "identity"];
+
+function isItemType(value?: string): value is ItemType {
+  return !!value && (VALID_TYPES as string[]).includes(value);
+}
+
 function inferType(raw: KdbxRawItem): ItemType {
   const custom = raw.custom;
   const hasCardField = !!(custom["CVV"] || custom["有效期"] || custom["卡号"] || custom["Expires"] || custom["CC Expiry"]);
@@ -75,17 +81,29 @@ export function convertKdbxPayload(payload: KdbxImportPayload): ImportResult {
     // 完全空条目跳过
     if (!raw.title && !raw.username && !raw.password && !raw.url && !raw.notes) continue;
 
-    const type = inferType(raw);
+    // 优先采用 SecureVault 导出时写入的条目类型；外部 KDBX 仍按字段特征推断
+    const declaredType = raw.custom["SecureVaultType"];
+    const type = isItemType(declaredType) ? declaredType : inferType(raw);
     const folder = raw.folder || t("KeePass 导入");
     folderSet.add(folder);
 
     const cardCustom = type === "card"
       ? {
-          cardName: raw.title,
+          // 持卡人优先取导出时写入的「持卡人」字段，回退到条目标题
+          cardName: raw.custom["持卡人"] || raw.title,
           // 卡号优先取 卡号 字段（SecureVault 导出、KeePassXC 惯例），回退到 UserName
           cardNumber: raw.custom["卡号"] || raw.username,
           cardExpiry: raw.custom["有效期"] || raw.custom["Expires"] || raw.custom["CC Expiry"] || "",
           cardCvv: raw.custom["CVV"] || "",
+        }
+      : {};
+
+    const identityCustom = type === "identity"
+      ? {
+          identityName: raw.custom["姓名"] || "",
+          identityEmail: raw.custom["邮箱"] || "",
+          identityPhone: raw.custom["电话"] || "",
+          identityAddress: raw.custom["地址"] || "",
         }
       : {};
 
@@ -95,9 +113,15 @@ export function convertKdbxPayload(payload: KdbxImportPayload): ImportResult {
     // otp 字段解析失败时**不丢弃**——保留进 customFields，避免静默数据丢失
     const OTP_KEYS = ["otp", "TOTP"];
     const CARD_KEYS = ["卡号", "有效期", "CVV", "Expires", "CC Expiry"];
+    // 已映射为结构化属性 / 内部标记的字段不再重复保留在自定义字段中
+    const CONSUMED_KEYS = new Set(["SecureVaultType", ...CARD_KEYS]);
+    if (type === "card") CONSUMED_KEYS.add("持卡人");
+    if (type === "identity") {
+      ["姓名", "邮箱", "电话", "地址"].forEach((k) => CONSUMED_KEYS.add(k));
+    }
     const customFields = Object.fromEntries(
       Object.entries(raw.custom).filter(([k]) => {
-        if (CARD_KEYS.includes(k)) return false;
+        if (CONSUMED_KEYS.has(k)) return false;
         // otp/TOTP 字段仅在成功解析为密钥时才移除（已映射到 otpSecret）
         if (OTP_KEYS.includes(k)) return !otpSecret;
         return true;
@@ -125,6 +149,7 @@ export function convertKdbxPayload(payload: KdbxImportPayload): ImportResult {
       passwordHistory: raw.passwordHistory && raw.passwordHistory.length > 0 ? raw.passwordHistory.slice(0, 5) : undefined,
       lastUsedAt: raw.lastUsedAt || undefined,
       ...cardCustom,
+      ...identityCustom,
     });
   }
 

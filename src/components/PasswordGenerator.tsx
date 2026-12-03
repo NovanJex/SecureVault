@@ -54,7 +54,7 @@ export const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({
             <Sparkles className="w-5 h-5 text-indigo-500 shrink-0" />
             <div>
               <h3 className="text-xs font-bold text-slate-800 leading-tight">{t("高性能随机密码与安全短语发生器")}</h3>
-              <p className="text-[10px] text-slate-400 mt-0.5">{t("采用客户端高熵安全随机数生成，提供高可读性短语模式与全规则密码模式")}</p>
+              <p className="text-[10px] text-slate-400 mt-0.5">{t("使用安全随机数生成，支持短语模式与自定义规则模式")}</p>
             </div>
           </div>
         </div>
@@ -161,7 +161,7 @@ export const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({
 
                 {/* Generated Password */}
                 <div className="bg-slate-900 text-white rounded-xl p-3.5 font-mono text-xs md:text-sm tracking-wider flex items-start justify-between shadow-inner relative group min-h-[52px] w-full shrink-0">
-                  <span className="break-all whitespace-pre-wrap pr-4 text-emerald-400 font-mono leading-relaxed select-all">{generatedPass || t("请选择参数派生")}</span>
+                  <span className="break-all whitespace-pre-wrap pr-4 text-emerald-400 font-mono leading-relaxed select-all">{generatedPass || t("请选择参数")}</span>
                   <div className="flex items-center space-x-2 shrink-0 pt-0.5">
                     <button type="button" onClick={onGenerate} className="text-slate-500 hover:text-white transition-colors cursor-pointer" title={t("重新生成")}>
                       <RefreshCw className="w-3.5 h-3.5" /></button>
@@ -172,7 +172,7 @@ export const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({
 
                 {/* Entropy */}
                 <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl flex items-center justify-between text-[11px] font-mono text-slate-500 shrink-0">
-                  <div><span>{t("热力学物理熵: ")}</span><span className={`font-bold ${entropy >= 80 ? "text-emerald-600" : entropy >= 50 ? "text-amber-600" : "text-rose-600"}`}>{entropy} bits</span></div>
+                  <div><span>{t("密码强度（熵）: ")}</span><span className={`font-bold ${entropy >= 80 ? "text-emerald-600" : entropy >= 50 ? "text-amber-600" : "text-rose-600"}`}>{entropy} bits</span></div>
                   <div><span>{t("估计破译耗时: ")}</span><span className="font-bold text-slate-700">{crackTime}</span></div>
                 </div>
 

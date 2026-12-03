@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
   Lock,
   KeyRound,
@@ -22,8 +22,8 @@ import {
   ChevronRight,
   User,
   CreditCard,
-  FileSpreadsheet,
   AlertTriangle,
+  XCircle,
   Clock,
   ExternalLink,
   LockKeyholeOpen,
@@ -48,6 +48,7 @@ import { open as shellOpen } from '@tauri-apps/plugin-shell';
 import { ItemType, VaultItem, VaultFolder } from "./types";
 import { secureRandomIndex } from "./utils/vaultStorage";
 import { decryptVault, deriveMasterKey, exportKdbx, importKdbx } from "./utils/tauriBridge";
+import { DEFAULT_FOLDER_NAME, normalizeFolderName } from "./utils/vaultStorage";
 import { invoke } from '@tauri-apps/api/core';
 import { useVault } from "./hooks/useVault";
 import { usePasswordGenerator } from "./hooks/usePasswordGenerator";
@@ -66,13 +67,18 @@ import { DatePicker } from "./components/DatePicker";
 import UpdateModal, { type UpdatePhase } from "./components/UpdateModal";
 import UpToDateModal from "./components/UpToDateModal";
 import WebDavCard from "./components/WebDavCard";
-import VaultBackupCard from "./components/VaultBackupCard";
+import LocalBackupCard from "./components/LocalBackupCard";
+import AboutModal from "./components/AboutModal";
+import { useWebDavSync } from "./hooks/useWebDavSync";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
 import { importBrowserFile, checkDuplicates, type ImportResult } from "./utils/browserImport";
 import { convertKdbxPayload } from "./utils/kdbxImport";
 import { extractOtpSecret } from "./utils/otp";
 import { isExpired, daysUntilExpiry } from "./utils/dateUtils";
-import { t, tf, localizeError } from "./i18n";
+import { t, tf, localizeError, isZh } from "./i18n";
+
+/** 全局 Toast 语义类型 */
+export type ToastType = "success" | "warning" | "error";
 
 export default function App() {
   // ===== 保险箱核心 Hook =====
@@ -119,7 +125,11 @@ export default function App() {
 
   // 临时表单字段
   const [formTitle, setFormTitle] = useState("");
-  const [formFolder, setFormFolder] = useState("未分类");
+  const [formFolder, setFormFolder] = useState(DEFAULT_FOLDER_NAME);
+  // 清空最近生成记录的二次确认
+  const [clearHistoryConfirm, setClearHistoryConfirm] = useState(false);
+  // 关于弹窗
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [isFormFolderDropdownOpen, setIsFormFolderDropdownOpen] = useState(false);
   const [formUsername, setFormUsername] = useState("");
   const [formPassword, setFormPassword] = useState("");
@@ -165,11 +175,13 @@ export default function App() {
   // pendingSaveRef 已移入 useVault Hook
 
   // Toast 通知
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showForceResetConfirm, setShowForceResetConfirm] = useState<boolean>(false);
 
   // 导入/导出状态
   const [importStrategy, setImportStrategy] = useState<"merge" | "overwrite">("merge");
+  const [jsonImportExpanded, setJsonImportExpanded] = useState(false);
   const [showImportPasswordModal, setShowImportPasswordModal] = useState<boolean>(false);
   const [importBackupData, setImportBackupData] = useState<any>(null);
   const [importPassword, setImportPassword] = useState<string>("");
@@ -210,18 +222,17 @@ export default function App() {
   const [showChangePwNew, setShowChangePwNew] = useState(false);
   const [showChangePwConfirm, setShowChangePwConfirm] = useState(false);
   const [autoLockOpen, setAutoLockOpen] = useState(false);
-  const [changePwKdfOpen, setChangePwKdfOpen] = useState(false);
 
   // ===== 启动 Splash =====
   const [isInitializingApp, setIsInitializingApp] = useState(true);
-  const [initialLoadingStep, setInitialLoadingStep] = useState(t("🔐 正在初始化本地沙盒安全区 (Secure Enclave)..."));
+  const [initialLoadingStep, setInitialLoadingStep] = useState(t("🔐 正在准备安全存储…"));
 
   useEffect(() => {
     const steps = [
-      t("🔐 正在初始化本地沙盒安全区 (Secure Enclave)..."),
-      t("⚙️ 正在载入 PBKDF2 / Argon2id 密码推导引擎..."),
-      t("🛡️ 正在进行对称密码体系与本地密文对齐度量..."),
-      t("⚡ 本端零知识安全沙箱启动就绪！"),
+      t("🔐 正在准备安全存储…"),
+      t("⚙️ 正在加载密码保护模块…"),
+      t("🛡️ 正在校验本地数据…"),
+      t("✅ 准备就绪"),
     ];
     let currentStep = 0;
     const interval = setInterval(() => {
@@ -370,9 +381,9 @@ export default function App() {
 
     const resetTimer = () => {
       if (timeoutId) clearTimeout(timeoutId);
-      timeoutId = setTimeout(() => {
-        handleLockVault();
-        showToast(t("⏳ 由于长时间无操作，保险箱已自动安全锁定！"));
+      timeoutId = setTimeout(async () => {
+        await handleLockVault(true);
+        showToast(t("由于长时间无操作，保险箱已自动安全锁定！"), "warning");
       }, autoLockTimeout * 60 * 1000);
     };
 
@@ -392,13 +403,30 @@ export default function App() {
     };
   }, [isLocked, autoLockTimeout]);
 
-  // Toast 辅助方法
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 3000);
-  };
+  // Toast 辅助方法（useCallback 保持引用稳定，避免依赖它的 effect 重复执行）
+  const showToast = useCallback((msg: string, type: ToastType = "success") => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ message: msg, type });
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // WebDAV 同步服务（自动同步、手动操作、全局冲突状态）
+  const webdav = useWebDavSync({
+    masterKey,
+    isLocked,
+    vaultItems,
+    folders,
+    showToast,
+  });
 
   // 以下函数已移入 usePasswordGenerator / useSecurityAudit Hook
 
@@ -432,7 +460,7 @@ export default function App() {
       clipboardIntervalRef.current = interval;
     } catch (err) {
       console.error("剪贴板写入失败:", err);
-      showToast(t("⚠️ 剪贴板访问失败"));
+      showToast(t("剪贴板访问失败"), "warning");
     }
   };
 
@@ -440,9 +468,10 @@ export default function App() {
   const handleCreateMasterPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await createMasterPassword(enteredPassword);
+      const ok = await createMasterPassword(enteredPassword);
+      if (!ok) return;
       setEnteredPassword("");
-      showToast(t("🔓 密码安全保险箱创建成功！"));
+      showToast(t("密码安全保险箱创建成功！"));
     } catch {
       // 错误已在 Hook 中设置到 unlockError
     }
@@ -452,28 +481,33 @@ export default function App() {
   const handleUnlockVault = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await unlockVault(enteredPassword);
+      const ok = await unlockVault(enteredPassword);
+      if (!ok) return;
       setEnteredPassword("");
-      showToast(t("🔓 保险箱已成功解锁！数据加载完毕。"));
+      showToast(t("保险箱已成功解锁！数据加载完毕。"));
     } catch {
       // 错误已在 Hook 中设置
     }
   };
 
-  const handleLockVault = async () => {
+  const handleLockVault = async (silent = false) => {
     await lockVault();
     setRevealedPasswords({});
     setSelectedItemId(null);
     setIsEditing(false);
     setIsCreating(false);
-    showToast(t("🔒 保险箱已锁定。明文密钥及机密数据已安全从内存中擦除！"));
+    if (!silent) showToast(t("保险箱已锁定，数据已从内存清除"));
   };
 
   const handleForceResetVault = async () => {
-    await forceResetVault();
-    setEnteredPassword("");
-    setShowForceResetConfirm(false);
-    showToast(t("💥 保险箱已成功强制重置并清空所有旧数据！"));
+    try {
+      await forceResetVault();
+      setEnteredPassword("");
+      setShowForceResetConfirm(false);
+      showToast(t("保险箱已成功强制重置并清空所有旧数据！"));
+    } catch {
+      showToast(t("强制重置失败，请重试"), "error");
+    }
   };
 
   // 新建文件夹
@@ -508,7 +542,7 @@ export default function App() {
   const handleRenameFolder = (id: string, oldName: string, newName: string) => {
     const trimmed = newName.trim();
     if (!trimmed) {
-      showToast(t("⚠️ 文件夹名称不能为空！"));
+      showToast(t("文件夹名称不能为空！"), "warning");
       return;
     }
     if (trimmed === oldName) {
@@ -517,7 +551,7 @@ export default function App() {
     }
     const exists = folders.some(f => f.id !== id && f.name.toLowerCase() === trimmed.toLowerCase());
     if (exists) {
-      showToast(t("⚠️ 已存在同名文件夹！"));
+      showToast(t("已存在同名文件夹！"), "warning");
       return;
     }
 
@@ -575,7 +609,7 @@ export default function App() {
     setFormType(type);
 
     setFormTitle("");
-    setFormFolder(folders[0]?.name || "未分类");
+    setFormFolder(DEFAULT_FOLDER_NAME);
     setFormUsername("");
     setFormPassword("");
     setFormUrl("");
@@ -597,7 +631,7 @@ export default function App() {
   const handleSaveItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formTitle.trim()) {
-      showToast(t("⚠️ 凭证标题不能为空！"));
+      showToast(t("凭证标题不能为空！"), "warning");
       return;
     }
 
@@ -645,7 +679,7 @@ export default function App() {
       setVaultItems(prev => [newItem, ...prev]);
       setSelectedItemId(newItem.id);
       setIsCreating(false);
-      showToast(t("💾 成功添加新密码条目并完成 AES-256 扇区加密存储！"));
+      showToast(t("条目已保存并加密"));
     } else if (selectedItemId) {
       setVaultItems(prev => prev.map(item => {
         if (item.id === selectedItemId) {
@@ -683,7 +717,7 @@ export default function App() {
         return item;
       }));
       setIsEditing(false);
-      showToast(t("💾 条目修改成功，已在内存防泄漏保护区写入安全磁道！"));
+      showToast(t("修改已保存"));
     }
   };
 
@@ -704,7 +738,7 @@ export default function App() {
   /** 回收站内：恢复条目 */
   const handleRestoreItem = (id: string) => {
     setVaultItems(prev => prev.map(item => item.id === id ? { ...item, deletedAt: undefined } : item));
-    showToast(t("♻️ 条目已恢复到保险箱"));
+    showToast(t("条目已恢复到保险箱"));
   };
 
   const confirmDeleteAction = () => {
@@ -725,7 +759,7 @@ export default function App() {
       setSelectedItemId(null);
     } else {
       setFolders(prev => prev.filter(f => f.id !== deleteConfirm.id));
-      setVaultItems(prev => prev.map(item => item.folder === deleteConfirm.name ? { ...item, folder: "未分类" } : item));
+      setVaultItems(prev => prev.map(item => item.folder === deleteConfirm.name ? { ...item, folder: DEFAULT_FOLDER_NAME } : item));
       if (selectedFolder === deleteConfirm.name) {
         setSelectedFolder("all");
       }
@@ -747,7 +781,7 @@ export default function App() {
     setVaultItems(prev => prev.map(item => {
       if (item.id === id) {
         const newVal = !item.ignoreSecurityWarning;
-        showToast(newVal ? t("👁️ 已忽略该条目的密码安全诊断告警") : t("🔒 已恢复该条目的密码安全诊断告警"));
+        showToast(newVal ? t("已忽略该条目的密码安全诊断告警") : t("已恢复该条目的密码安全诊断告警"));
         return { ...item, ignoreSecurityWarning: newVal };
       }
       return item;
@@ -777,7 +811,7 @@ export default function App() {
       return item;
     }));
 
-    showToast(t("🔒 已自动为该条目安全更新 20 位高强随机密码！"));
+    showToast(t("已自动为该条目安全更新 20 位高强随机密码！"));
   };
 
   /** 恢复历史密码：选中历史值设为当前，当前密码自动入历史 */
@@ -800,13 +834,13 @@ export default function App() {
         updatedAt: now.replace("T", " ").substring(0, 16),
       };
     }));
-    showToast(t("♻️ 已恢复历史密码"));
+    showToast(t("已恢复历史密码"));
   };
 
   const handleExportData = async () => {
     const dataStr = await exportData();
     if (!dataStr) {
-      showToast(t("⚠️ 保险箱未解锁，无法导出"));
+      showToast(t("保险箱未解锁，无法导出"), "warning");
       return;
     }
 
@@ -818,16 +852,16 @@ export default function App() {
       if (!filePath) return;
 
       await invoke('write_export_file', { path: filePath, content: dataStr });
-      showToast(t("🔒 保险箱已使用 AES-256-GCM 加密并成功导出备份！"));
+      showToast(t("备份已导出（AES-256-GCM 加密）"));
     } catch (e) {
       console.error("导出失败:", e);
-      showToast(t("❌ 导出加密文件失败，请重试"));
+      showToast(t("导出备份失败，请重试"), "error");
     }
   };
 
   const processImportData = async (data: any, strategy: "merge" | "overwrite") => {
     if (!data || typeof data !== "object") {
-      showToast(t("❌ 无效的备份数据，请确保格式正确"));
+      showToast(t("无效的备份数据，请确保格式正确"), "error");
       return;
     }
 
@@ -842,7 +876,7 @@ export default function App() {
       // 已解锁 → 尝试用当前密钥解密
       try {
         await importData(JSON.stringify(data), strategy);
-        showToast(t("🎉 自动校验当前主密码成功，已无感解密并载入数据！"));
+        showToast(t("主密码正确，数据已加载"));
       } catch {
         setImportBackupData(data);
         setImportStrategy(strategy);
@@ -853,7 +887,7 @@ export default function App() {
 
     // 未加密的旧版备份
     await importData(JSON.stringify(data), strategy);
-    showToast(t("⚠️ 载入了未加密的旧版明文格式备份文件"));
+    showToast(t("载入的备份文件未加密（旧格式）"), "warning");
   };
 
   // 通过 Tauri 文件对话框导入备份
@@ -875,7 +909,7 @@ export default function App() {
       await processImportData(data, importStrategy);
     } catch (err) {
       console.error("导入文件失败:", err);
-      showToast(t("❌ 备份文件读取或解析失败"));
+      showToast(t("备份文件读取或解析失败"), "error");
     }
   };
 
@@ -896,7 +930,7 @@ export default function App() {
         content = await invoke<string>('read_export_file', { path: filePath });
       } catch (e) {
         console.error("读取文件失败:", e);
-        showToast(tf.fileReadFailed(localizeError(e)));
+        showToast(tf.fileReadFailed(localizeError(e)), "error");
         return;
       }
 
@@ -905,7 +939,7 @@ export default function App() {
         result = importBrowserFile(content);
       } catch (e) {
         console.error("CSV 解析失败:", e);
-        showToast(tf.csvParseError(localizeError(e)));
+        showToast(tf.csvParseError(localizeError(e)), "error");
         return;
       }
 
@@ -922,7 +956,7 @@ export default function App() {
       setShowBrowserImport(true);
     } catch (err) {
       console.error("浏览器导入失败:", err);
-      showToast(tf.importFailed(localizeError(err)));
+      showToast(tf.importFailed(localizeError(err)), "error");
     }
   };
 
@@ -944,7 +978,7 @@ export default function App() {
       setShowKdbxImportModal(true);
     } catch (err) {
       console.error("KDBX 导入失败:", err);
-      showToast(tf.importFailed(localizeError(err)));
+      showToast(tf.importFailed(localizeError(err)), "error");
     }
   };
 
@@ -989,7 +1023,7 @@ export default function App() {
   // ===== KeePass KDBX 导出 =====
   const handleKdbxExport = () => {
     if (!masterKey || isLocked) {
-      showToast(t("⚠️ 保险箱未解锁，无法导出"));
+      showToast(t("保险箱未解锁，无法导出"), "warning");
       return;
     }
     setKdbxExportPassword("");
@@ -1022,7 +1056,7 @@ export default function App() {
       }
 
       await exportKdbx(filePath, JSON.stringify({ items: vaultItems }), kdbxExportPassword);
-      showToast(t("✅ 已导出 KeePass KDBX 数据库！"));
+      showToast(t("已导出 KeePass KDBX 数据库！"));
       setShowKdbxExportModal(false);
       setKdbxExportPassword("");
       setKdbxExportConfirm("");
@@ -1055,14 +1089,14 @@ export default function App() {
       await delay(200);
       await changeMasterPassword(changePwOld, changePwNew, changePwNewKdf);
 
-      setChangePwProgress(t("🧬 正在用新密码重新加密保险箱..."));
+      setChangePwProgress(t("🔐 正在用新密码重新加密保险箱…"));
       await delay(150);
 
       setChangePwProgress(t("✅ 主密码修改成功！即将锁定..."));
-      showToast(t("✅ 主密码修改成功！请用新密码重新解锁"));
+      showToast(t("主密码修改成功！请用新密码重新解锁"));
 
       setTimeout(() => {
-        handleLockVault();
+        handleLockVault(true);
         setShowChangePassword(false);
         setChangePwOld(""); setChangePwNew(""); setChangePwConfirm("");
         setShowChangePwOld(false); setShowChangePwNew(false); setShowChangePwConfirm(false);
@@ -1084,9 +1118,13 @@ export default function App() {
       : browserImportResult.items;
 
     if (toImport.length > 0) {
-      setVaultItems(prev => [...toImport, ...prev]);
-      // 自动创建导入涉及的所有文件夹
-      const newFolders = browserImportResult.folderNames.filter(
+      setVaultItems(prev => [
+        ...toImport.map((i) => ({ ...i, folder: normalizeFolderName(i.folder) })),
+        ...prev,
+      ]);
+      // 自动创建导入涉及的所有文件夹（文件夹名同样归一化）
+      const normalizedNames: string[] = Array.from<string>(new Set<string>(browserImportResult.folderNames.map(normalizeFolderName)));
+      const newFolders = normalizedNames.filter(
         fn => !folders.some(f => f.name === fn)
       );
       if (newFolders.length > 0) {
@@ -1105,7 +1143,7 @@ export default function App() {
   const handleImportPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!importBackupData || !importPassword.trim()) {
-      setImportPasswordError(t("请输入备份文件的解密密码"));
+      setImportPasswordError(t("请输入备份文件的密码"));
       return;
     }
 
@@ -1113,11 +1151,11 @@ export default function App() {
     setImportPasswordError("");
 
     try {
-      setImportDecryptProgress(t("🔓 正在派生解密密钥..."));
+      setImportDecryptProgress(t("🔓 正在验证主密码…"));
       await new Promise(r => setTimeout(r, 150));
       const key = await deriveMasterKey(importPassword, importBackupData.salt);
 
-      setImportDecryptProgress(t("🔑 正在解密备份文件..."));
+      setImportDecryptProgress(t("📂 正在读取备份文件…"));
       await new Promise(r => setTimeout(r, 150));
       const decrypted = await decryptVault(importBackupData.encryptedPayload, key);
       const payload = JSON.parse(decrypted);
@@ -1129,7 +1167,7 @@ export default function App() {
 
       setIsImportDecrypting(false);
       setImportDecryptProgress("");
-      showToast(t("🎉 解密验证通过，成功恢复备份数据！"));
+      showToast(t("备份已恢复"));
 
       setShowImportPasswordModal(false);
       setImportBackupData(null);
@@ -1137,7 +1175,7 @@ export default function App() {
     } catch {
       setIsImportDecrypting(false);
       setImportDecryptProgress("");
-      setImportPasswordError(t("❌ 密码错误或备份文件已损坏，无法解密"));
+      setImportPasswordError(t("❌ 密码错误或备份文件已损坏"));
     }
   };
 
@@ -1193,15 +1231,38 @@ export default function App() {
 
       {/* Dynamic Toast System */}
       <AnimatePresence>
-        {toastMessage && (
-          <motion.div 
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className="fixed top-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 text-white px-5 py-3 rounded-full text-sm font-medium shadow-2xl flex items-center space-x-2 border border-slate-800"
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: -14, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.97 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className={`pointer-events-none fixed top-5 left-1/2 -translate-x-1/2 z-50 max-w-md bg-white/95 backdrop-blur-md text-slate-800 pl-2.5 pr-4 py-2 rounded-2xl text-[13px] font-medium border flex items-center gap-2.5 shadow-[0_10px_30px_-8px_rgba(15,23,42,0.14),0_2px_6px_-1px_rgba(15,23,42,0.06)] ${
+              toast.type === "error"
+                ? "border-rose-200/80"
+                : toast.type === "warning"
+                  ? "border-amber-200/80"
+                  : "border-slate-200/90"
+            }`}
           >
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>{toastMessage}</span>
+            <span
+              className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ring-1 ${
+                toast.type === "error"
+                  ? "bg-rose-50 text-rose-600 ring-rose-200/80"
+                  : toast.type === "warning"
+                    ? "bg-amber-50 text-amber-600 ring-amber-200/80"
+                    : "bg-emerald-50 text-emerald-600 ring-emerald-200/80"
+              }`}
+            >
+              {toast.type === "error" ? (
+                <XCircle className="w-4 h-4 shrink-0" />
+              ) : toast.type === "warning" ? (
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+              ) : (
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+              )}
+            </span>
+            <span className="leading-relaxed">{toast.message}</span>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1560,7 +1621,7 @@ export default function App() {
 
                           <button 
                             type="button"
-                            onClick={handleLockVault}
+                            onClick={() => handleLockVault()}
                             className="flex-1 text-rose-600 hover:bg-rose-50 hover:text-rose-700 py-1.5 rounded-lg transition-colors text-[10px] font-bold flex items-center justify-center space-x-1.5 border border-rose-200 cursor-pointer shadow-sm bg-white"
                             title={t("立即锁定保险箱")}
                           >
@@ -1588,7 +1649,7 @@ export default function App() {
                             <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-slate-400" />
                             <input
                               type="text"
-                              placeholder={t("搜索安全密盒标题、登录账号、网址、自定义分类...")}
+                              placeholder={t("搜索标题、账号、网址或分类...")}
                               value={searchQuery}
                               onChange={(e) => setSearchQuery(e.target.value)}
                               className="w-full bg-white pl-10 pr-12 py-3 text-xs rounded-xl border border-slate-200/80 shadow-sm outline-none focus:border-blue-500 text-slate-800 font-semibold transition-all focus:shadow-md"
@@ -1615,7 +1676,7 @@ export default function App() {
                               </div>
                               <h4 className="text-sm font-bold text-slate-700">{selectedFolder === "trash" ? t("回收站为空") : t("未发现匹配的安全凭证")}</h4>
                               {selectedFolder !== "trash" && (
-                                <p className="text-xs text-slate-400 max-w-xs mt-1">{t("您可以调整搜索过滤词，或点击左上角的「新建凭证」开始录入加密项。")}</p>
+                                <p className="text-xs text-slate-400 max-w-xs mt-1">{t("可以调整搜索条件，或点击左上角的「新建凭证」开始录入。")}</p>
                               )}
                             </div>
                           ) : (
@@ -1765,7 +1826,7 @@ export default function App() {
                                 <h3 className="text-xs font-bold text-slate-800 leading-tight">
                                   {isCreating ? t("新建安全凭证") : t("编辑安全凭证")}
                                 </h3>
-                                <p className="text-[10px] text-slate-400 mt-0.5">{t("采用 AES-256-GCM 高强度本地对称物理扇区加密存储")}</p>
+                                <p className="text-[10px] text-slate-400 mt-0.5">{t("数据以 AES-256-GCM 加密保存在本机")}</p>
                               </div>
                             </div>
                             <div className="flex items-center space-x-1.5 bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-200 shrink-0 self-start md:self-auto">
@@ -1796,7 +1857,7 @@ export default function App() {
                                 type="submit"
                                 className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors shadow-sm"
                               >
-                                {t("保存 (写入密盒)")}
+                                {t("保存")}
                               </button>
                             </div>
                           </div>
@@ -1858,7 +1919,7 @@ export default function App() {
                                     className="w-full bg-slate-50 border border-slate-200 hover:border-slate-300 focus:border-indigo-500 rounded-lg px-3 py-2 text-xs text-left outline-none text-slate-800 flex items-center justify-between transition-all shadow-sm"
                                   >
                                     <div className="flex items-center space-x-2 truncate">
-                                      <Folder className={`w-3.5 h-3.5 shrink-0 transition-colors ${formFolder === "未分类" ? "text-slate-400" : "text-indigo-500"}`} />
+                                      <Folder className={`w-3.5 h-3.5 shrink-0 transition-colors ${formFolder === DEFAULT_FOLDER_NAME ? "text-slate-400" : "text-indigo-500"}`} />
                                       <span className="truncate">{t(formFolder)}</span>
                                     </div>
                                     <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform shrink-0 duration-200 ${isFormFolderDropdownOpen ? 'rotate-180 text-indigo-600' : ''}`} />
@@ -1870,14 +1931,14 @@ export default function App() {
                                       <div className="absolute left-0 right-0 mt-1.5 max-h-52 overflow-y-auto bg-white border border-slate-100 rounded-lg shadow-xl py-1 z-50">
                                         <button
                                           type="button"
-                                          onClick={() => { setFormFolder("未分类"); setIsFormFolderDropdownOpen(false); }}
-                                          className={`w-full px-3 py-1.5 text-xs text-left flex items-center justify-between transition-colors ${formFolder === "未分类" ? "bg-indigo-50/50 text-indigo-600 font-medium" : "text-slate-600 hover:bg-slate-50 hover:text-slate-800"}`}
+                                          onClick={() => { setFormFolder(DEFAULT_FOLDER_NAME); setIsFormFolderDropdownOpen(false); }}
+                                          className={`w-full px-3 py-1.5 text-xs text-left flex items-center justify-between transition-colors ${formFolder === DEFAULT_FOLDER_NAME ? "bg-indigo-50/50 text-indigo-600 font-medium" : "text-slate-600 hover:bg-slate-50 hover:text-slate-800"}`}
                                         >
                                           <div className="flex items-center space-x-2">
-                                            <Folder className={`w-3.5 h-3.5 shrink-0 transition-colors ${formFolder === "未分类" ? "text-indigo-500" : "text-slate-400"}`} />
-                                            <span>{t("未分类")}</span>
+                                            <Folder className={`w-3.5 h-3.5 shrink-0 transition-colors ${formFolder === DEFAULT_FOLDER_NAME ? "text-indigo-500" : "text-slate-400"}`} />
+                                            <span>{t("默认")}</span>
                                           </div>
-                                          {formFolder === "未分类" && <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
+                                          {formFolder === DEFAULT_FOLDER_NAME && <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
                                         </button>
                                         {folders.map(f => (
                                           <button
@@ -1938,7 +1999,7 @@ export default function App() {
                                           const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()";
                                           for(let i=0; i<16; i++) autoP += chars[secureRandomIndex(chars.length)];
                                           setFormPassword(autoP);
-                                          showToast(t("⚡ 已自动填入高强度新随机密码！"));
+                                          showToast(t("已自动填入高强度新随机密码！"));
                                         }}
                                         className="absolute right-1.5 top-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] px-2 py-1 rounded font-semibold"
                                       >
@@ -1963,7 +2024,7 @@ export default function App() {
                             {formType === "card" && (
                               <>
                                 <div className="bg-blue-50/70 border border-blue-100 rounded-lg p-3 text-[11px] text-blue-700 leading-relaxed mb-4">
-                                  🔒 <strong>{t("卡片资产安全贴士：")}</strong>{t("建议仅用于存储游戏卡、App Store 充值券、平台代金券、会员卡或非核心虚拟卡号。出于账户资产防御安全考量，")}<strong>{t("请勿记录")}</strong>{t("借记卡取款密码、信用卡 CVV 码或敏感物理网银凭证。本系统 100% 纯本地离线加密运行。")}
+                                  🔒 <strong>{t("卡片资产安全贴士：")}</strong>{t("建议仅用于存储游戏卡、App Store 充值券、平台代金券、会员卡或非核心虚拟卡号。出于账户资产防御安全考量，")}<strong>{t("请勿记录")}</strong>{t("借记卡取款密码、信用卡 CVV 码或敏感的网银信息。所有数据仅在本机离线加密保存。")}
                                 </div>
                                 <div className="grid grid-cols-2 gap-4">
                                   <div>
@@ -2015,7 +2076,7 @@ export default function App() {
                             {formType === "identity" && (
                               <>
                                 <div className="bg-blue-50/70 border border-blue-100 rounded-lg p-3 text-[11px] text-blue-700 leading-relaxed mb-4">
-                                  🔒 <strong>{t("申诉绑定常用资料贴士：")}</strong>{t("此模版旨在供您集中存放及便捷复制各站注册时填写的申诉验证密保、备用邮箱、联系手机或收货物理地址。")}<strong>{t("本系统并非政务系统，绝不会要求上传、收集或上传")}</strong>{t("您的物理身份证、护照等极度敏感的核心隐私证件照，100% 纯本地沙盒加密。")}
+                                  🔒 <strong>{t("申诉绑定常用资料贴士：")}</strong>{t("用于集中存放各网站注册时填写的密保问题、备用邮箱、联系手机或收货地址。")}<strong>{t("本系统并非政务系统，绝不会要求上传、收集或上传")}</strong>{t("身份证、护照等敏感证件信息仅在本机加密保存。")}
                                 </div>
                                 <div className="grid grid-cols-2 gap-4">
                                   <div>
@@ -2051,7 +2112,7 @@ export default function App() {
                                     />
                                   </div>
                                   <div>
-                                    <label className="block text-[10px] font-bold text-slate-400 tracking-wider uppercase mb-1">{t("物理收货 / 申诉绑定地址")}</label>
+                                    <label className="block text-[10px] font-bold text-slate-400 tracking-wider uppercase mb-1">{t("收货 / 绑定地址")}</label>
                                     <input
                                       type="text"
                                       value={formIdentityAddress}
@@ -2160,375 +2221,340 @@ export default function App() {
                           </div>
                         </div>
                       ) : selectedFolder === "settings" ? (
-                        /* RENDER BEAUTIFUL SETTINGS VIEW */
+                        /* RENDER SETTINGS VIEW（方案 A · 精致分组列表） */
                         <div className="flex-1 flex flex-col overflow-hidden font-sans bg-slate-50">
                           {/* Header panel */}
-                          <div className="pt-3 pb-2 px-4 md:px-6 bg-slate-50 flex items-center justify-between gap-4 shrink-0">
-                            <div className="flex items-center space-x-2 text-left">
-                              <Settings className="w-5 h-5 text-indigo-600 shrink-0" />
-                              <div>
-                                <h3 className="text-xs font-bold text-slate-800 leading-tight">{t("保险箱高级设置中心")}</h3>
-                                <p className="text-[10px] text-slate-400 mt-0.5">{t("零知识本端物理备份、本端数据导入与恢复")}</p>
+                          <div className="px-6 pt-5 pb-3.5 border-b border-slate-200/70 bg-white/85 backdrop-blur shrink-0 flex items-center justify-between gap-4">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                                <Settings className="w-5 h-5" />
+                              </div>
+                              <div className="min-w-0">
+                                <h2 className="text-base font-bold text-slate-900 leading-tight">{t("设置中心")}</h2>
+                                <p className="text-xs text-slate-500 mt-0.5 truncate">{t("管理锁定密码、多设备同步与数据备份")}</p>
                               </div>
                             </div>
                           </div>
 
                           {/* Scrollable container */}
-                          <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 md:p-6 bg-slate-50">
-                            <div className="max-w-4xl mx-auto space-y-6">
+                          <div className="flex-1 overflow-y-auto overflow-x-hidden px-6 py-6 bg-slate-50">
+                            <div className="max-w-3xl mx-auto space-y-7 pb-4">
 
-                              {/* Backup and restore card */}
-                              <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm space-y-6 text-left">
-                                <div className="border-b border-slate-100 pb-4">
-                                  <h4 className="text-xs font-black text-slate-800 flex items-center space-x-2 uppercase tracking-wide">
-                                    <FileSpreadsheet className="w-4 h-4 text-indigo-500" />
-                                    <span>{t("数据备份、恢复与本地导入导出")}</span>
-                                  </h4>
-                                  <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">
-                                    {t("此密盒由完全离线物理沙盒驱动，所有数据均存储在本地。为了防止使用应用的设备丢失或损坏造成数据丢失，请务必定期导出物理备份文件。")}
-                                  </p>
-                                </div>
+                              {/* ================= ① 安全 ================= */}
+                              <section className="space-y-2.5">
+                                <h3 className="text-xs font-semibold text-slate-500 px-1">{isZh ? "安全" : "Security"}</h3>
+                                <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm divide-y divide-slate-100 text-left">
 
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                  
-                                  {/* Export Section */}
-                                  <div className="flex flex-col justify-between h-full">
-                                    <div className="space-y-4">
-                                      <h5 className="text-[11px] font-bold text-slate-700 flex items-center space-x-1.5">
-                                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
-                                        <span>{t("导出本端物理备份 (JSON格式)")}</span>
-                                      </h5>
-                                      <p className="text-[10px] text-slate-500 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-200/50">
-                                        {t("📥 该文件包含当前保险箱内所有的")}<b>{t("分类文件夹目录")}</b>{t("与")}<b>{t("凭证记录明细")}</b>{t("。密文物理对齐本地密钥后，导出为解密的标准 JSON 文件，请安全离线保存该备份。")}
-                                      </p>
-                                    </div>
-                                    <div className="pt-4">
-                                      <button
-                                        type="button"
-                                        onClick={handleExportData}
-                                        className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2.5 rounded-xl transition shadow-md flex items-center justify-center space-x-2 cursor-pointer font-sans"
-                                      >
-                                        <Download className="w-4 h-4" />
-                                        <span>{t("一键导出保险箱物理备份")}</span>
-                                      </button>
-                                    </div>
-                                  </div>
-
-                                  {/* Import Section */}
-                                  <div className="flex flex-col justify-between h-full">
-                                    <div className="space-y-4">
-                                      <h5 className="text-[11px] font-bold text-slate-700 flex items-center space-x-1.5">
-                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                                        <span>{t("从物理备份恢复 / 合并导入")}</span>
-                                      </h5>
-
-                                      {/* Strategy Select */}
-                                      <div className="flex flex-col sm:flex-row bg-slate-100/80 p-1 rounded-xl border border-slate-200/50 gap-1 sm:gap-0">
-                                        <button
-                                          type="button"
-                                          onClick={() => setImportStrategy("merge")}
-                                          className={`flex-1 py-1.5 px-2 rounded-lg text-[10px] font-bold transition-all cursor-pointer truncate ${
-                                            importStrategy === "merge"
-                                              ? "bg-white text-slate-800 shadow-sm border border-slate-200"
-                                              : "text-slate-500 hover:text-slate-800"
-                                          }`}
-                                        >
-                                          {t("合并导入 (不覆盖现有凭证)")}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => setImportStrategy("overwrite")}
-                                          className={`flex-1 py-1.5 px-2 rounded-lg text-[10px] font-bold transition-all cursor-pointer truncate ${
-                                            importStrategy === "overwrite"
-                                              ? "bg-white text-rose-700 shadow-sm border border-rose-200"
-                                              : "text-slate-500 hover:text-rose-500"
-                                          }`}
-                                        >
-                                          {t("覆盖导入 (清空并完全替换)")}
-                                        </button>
+                                  {/* 行 1：自动锁定 */}
+                                  <div className="p-4 sm:px-5 flex items-center justify-between gap-4">
+                                    <div className="flex items-center gap-3 min-w-0">
+                                      <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                                        <Clock className="w-4 h-4" />
+                                      </div>
+                                      <div className="min-w-0">
+                                        <p className="text-sm font-semibold text-slate-900">{t("自动锁定")}</p>
+                                        <p className="text-xs text-slate-500 mt-0.5">{t("一段时间无操作后自动锁定，需要重新输入主密码解锁。")}</p>
                                       </div>
                                     </div>
-
-                                    <div className="pt-4 flex-1 flex flex-col">
-                                      {/* Tauri 文件对话框导入按钮 */}
-                                      <button
-                                        type="button"
-                                        onClick={handleImportFile}
-                                        className="relative group border-2 border-dashed border-slate-200 hover:border-indigo-400 rounded-xl transition-colors text-center cursor-pointer bg-slate-50/50 hover:bg-slate-50 flex flex-col justify-center h-full px-4 min-h-[38px] w-full"
-                                      >
-                                        <div className="flex items-center justify-center space-x-1.5">
-                                          <Upload className="w-3.5 h-3.5 text-slate-400 group-hover:scale-110 transition-transform shrink-0" />
-                                          <span className="text-[10px] font-bold text-slate-600">{t("点击选择备份 JSON 文件")}</span>
-                                        </div>
-                                      </button>
-                                    </div>
-                                  </div>
-
-                                  {/* KDBX Export Section */}
-                                  <div className="flex flex-col justify-between h-full">
-                                    <div className="space-y-4">
-                                      <h5 className="text-[11px] font-bold text-slate-700 flex items-center space-x-1.5">
-                                        <FileKey className="w-3.5 h-3.5 text-amber-600" />
-                                        <span>{t("导出 KeePass (.kdbx)")}</span>
-                                      </h5>
-                                      <p className="text-[10px] text-slate-500 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-200/50">
-                                        {t("📤 导出为 KeePass 标准数据库格式，可使用 KeePass / KeePassXC 等任何 KeePass 生态客户端打开，方便随时迁移。")}
-                                      </p>
-                                    </div>
-                                    <div className="pt-4">
-                                      <button
-                                        type="button"
-                                        onClick={handleKdbxExport}
-                                        className="w-full bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs py-2.5 rounded-xl transition shadow-md flex items-center justify-center space-x-2 cursor-pointer font-sans"
-                                      >
-                                        <FileKey className="w-4 h-4" />
-                                        <span>{t("导出 KeePass 数据库")}</span>
-                                      </button>
-                                    </div>
-                                  </div>
-
-                                  {/* KDBX Import Section */}
-                                  <div className="flex flex-col justify-between h-full">
-                                    <div className="space-y-4">
-                                      <h5 className="text-[11px] font-bold text-slate-700 flex items-center space-x-1.5">
-                                        <DatabaseBackup className="w-3.5 h-3.5 text-emerald-600" />
-                                        <span>{t("导入 KeePass (.kdbx)")}</span>
-                                      </h5>
-                                      <p className="text-[10px] text-slate-500 leading-relaxed">
-                                        {t("📥 支持从 KeePass / KeePassXC 导出的 KDBX 文件迁移凭证，需输入该文件的密码。")}
-                                      </p>
-                                    </div>
-                                    <div className="pt-4">
-                                      <button
-                                        type="button"
-                                        onClick={handleKdbxImport}
-                                        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2.5 rounded-xl transition shadow-md flex items-center justify-center space-x-2 cursor-pointer font-sans"
-                                      >
-                                        <DatabaseBackup className="w-4 h-4" />
-                                        <span>{t("选择 KDBX 文件导入")}</span>
-                                      </button>
-                                    </div>
-                                  </div>
-
-                                </div>
-                              </div>
-
-                              {/* Import external passwords + Change master password (combined card) */}
-                              <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm text-left">
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8">
-                                  {/* 左：导入外部密码 */}
-                                  <div className="flex flex-col h-full min-w-0">
-                                    <div className="border-b border-slate-100 pb-4">
-                                      <h4 className="text-xs font-black text-slate-800 flex items-center space-x-2 uppercase tracking-wide">
-                                        <Globe className="w-4 h-4 text-indigo-500" />
-                                        <span>{t("导入外部密码")}</span>
-                                      </h4>
-                                      <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">{t("支持 Chrome/Edge/Firefox/1Password/LastPass/Bitwarden/Safari 的 CSV 或 JSON 文件。")}</p>
-                                    </div>
-                                    <div className="pt-3">
-                                    <button
-                                      type="button"
-                                      onClick={handleBrowserImport}
-                                      className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2 rounded-lg transition shadow-sm flex items-center justify-center space-x-1.5 cursor-pointer font-sans"
-                                    >
-                                      <Globe className="w-3.5 h-3.5" />
-                                      <span>{t("选择密码文件")}</span>
-                                    </button>
-                                    </div>
-                                  </div>
-
-                                  {/* Right: change master password */}
-                                  <div className="flex flex-col h-full min-w-0 md:border-l md:border-slate-100 md:pl-8">
-                                    <div className="border-b border-slate-100 pb-4">
-                                      <h4 className="text-xs font-black text-slate-800 flex items-center space-x-2 uppercase tracking-wide">
-                                        <KeyRound className="w-4 h-4 text-indigo-500" />
-                                        <span>{t("修改主密码")}</span>
-                                      </h4>
-                                      <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">
-                                        {t("验证旧密码后即可更换新主密码，可选切换 KDF 算法。保险箱数据将用新密码重新加密保存。")}
-                                      </p>
-                                    </div>
-
-                                    <div className="pt-3">
-                                    {!showChangePassword ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => setShowChangePassword(true)}
-                                    className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2.5 rounded-xl transition shadow-md cursor-pointer font-sans"
-                                  >
-                                    {t("修改主密码")}
-                                  </button>
-                                ) : (
-                                  <form onSubmit={handleChangePassword} className="space-y-3" noValidate>
-                                    <div>
-                                      <label className="block text-[10px] font-bold text-slate-400 tracking-wider uppercase mb-1">{t("旧主密码")}</label>
-                                      <div className="relative">
-                                        <input type={showChangePwOld ? "text" : "password"} required value={changePwOld}
-                                          onChange={(e) => { setChangePwOld(e.target.value); setChangePwError(""); }}
-                                          className="w-full bg-slate-50 border border-slate-200 focus:border-indigo-500 rounded-lg pl-3 pr-8 py-2 text-xs outline-none text-slate-800" />
-                                        <button type="button"
-                                          onClick={() => setShowChangePwOld(!showChangePwOld)}
-                                          className="absolute right-2 top-2 text-slate-400 hover:text-indigo-600 transition-colors cursor-pointer"
-                                          title={showChangePwOld ? t("隐藏") : t("显示")}>
-                                          {showChangePwOld ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                                        </button>
-                                      </div>
-                                    </div>
-                                    <div className="grid grid-cols-2 gap-3">
-                                      <div>
-                                        <label className="block text-[10px] font-bold text-slate-400 tracking-wider uppercase mb-1">{t("新主密码（≥8位）")}</label>
-                                        <div className="relative">
-                                          <input type={showChangePwNew ? "text" : "password"} required value={changePwNew}
-                                            onChange={(e) => { setChangePwNew(e.target.value); setChangePwError(""); }}
-                                            className="w-full bg-slate-50 border border-slate-200 focus:border-indigo-500 rounded-lg pl-3 pr-8 py-2 text-xs outline-none text-slate-800" />
-                                          <button type="button"
-                                            onClick={() => setShowChangePwNew(!showChangePwNew)}
-                                            className="absolute right-2 top-2 text-slate-400 hover:text-indigo-600 transition-colors cursor-pointer"
-                                            title={showChangePwNew ? t("隐藏") : t("显示")}>
-                                            {showChangePwNew ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                                          </button>
-                                        </div>
-                                      </div>
-                                      <div>
-                                        <label className="block text-[10px] font-bold text-slate-400 tracking-wider uppercase mb-1">{t("确认新密码")}</label>
-                                        <div className="relative">
-                                          <input type={showChangePwConfirm ? "text" : "password"} required value={changePwConfirm}
-                                            onChange={(e) => { setChangePwConfirm(e.target.value); setChangePwError(""); }}
-                                            className="w-full bg-slate-50 border border-slate-200 focus:border-indigo-500 rounded-lg pl-3 pr-8 py-2 text-xs outline-none text-slate-800" />
-                                          <button type="button"
-                                            onClick={() => setShowChangePwConfirm(!showChangePwConfirm)}
-                                            className="absolute right-2 top-2 text-slate-400 hover:text-indigo-600 transition-colors cursor-pointer"
-                                            title={showChangePwConfirm ? t("隐藏") : t("显示")}>
-                                            {showChangePwConfirm ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                                          </button>
-                                        </div>
-                                      </div>
-                                    </div>
-                                    <div>
-                                      <label className="block text-[10px] font-bold text-slate-400 tracking-wider uppercase mb-1">{t("加密算法")}</label>
-                                      <div className="relative">
-                                        <button type="button" onClick={() => setChangePwKdfOpen(!changePwKdfOpen)}
-                                          className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-700 outline-none focus:border-indigo-500 cursor-pointer flex items-center justify-between transition-all">
-                                          <span className="flex items-center space-x-1.5 font-semibold text-slate-800">
-                                            <span className="text-sm shrink-0">{changePwNewKdf === "argon2id" ? "🛡️" : "⚙️"}</span>
-                                            <span>{changePwNewKdf === "argon2id" ? t("Argon2id（推荐，抗GPU）") : t("PBKDF2-SHA256（10万次）")}</span>
-                                          </span>
-                                          <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 shrink-0 ${changePwKdfOpen ? "rotate-180 text-indigo-500" : ""}`} />
-                                        </button>
-                                        {changePwKdfOpen && (
-                                          <>
-                                            <div className="fixed inset-0 z-10 cursor-default" onClick={() => setChangePwKdfOpen(false)} />
-                                            <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200/90 rounded-lg shadow-lg py-1 z-20">
-                                              {(["argon2id", "pbkdf2"] as const).map(k => (
-                                                <button key={k} type="button" onClick={() => { setChangePwNewKdf(k); setChangePwKdfOpen(false); }}
-                                                  className={`w-full text-left px-3 py-2 text-xs flex items-center space-x-2 transition-colors cursor-pointer ${changePwNewKdf === k ? "bg-indigo-50 text-indigo-700 font-bold" : "text-slate-700 hover:bg-slate-50"}`}>
-                                                  <span className="text-sm shrink-0">{k === "argon2id" ? "🛡️" : "⚙️"}</span>
-                                                  <span className="flex-1 truncate">{k === "argon2id" ? t("Argon2id（推荐，抗GPU）") : t("PBKDF2-SHA256（10万次）")}</span>
-                                                  {changePwNewKdf === k && <Check className="w-3.5 h-3.5 text-indigo-500 shrink-0" />}
-                                                </button>
-                                              ))}
-                                            </div>
-                                          </>
-                                        )}
-                                      </div>
-                                    </div>
-                                    {changePwError && (
-                                      <p className="text-[10px] text-rose-600 font-medium">{changePwError}</p>
-                                    )}
-                                    <div className="flex space-x-2">
-                                      {!isChangingPw && (
-                                        <button type="button"
-                                          onClick={() => { setShowChangePassword(false); setShowChangePwOld(false); setShowChangePwNew(false); setShowChangePwConfirm(false); setChangePwError(""); }}
-                                          className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2 rounded-lg transition-colors cursor-pointer">{t("取消")}</button>
-                                      )}
-                                      <button type="submit" disabled={isChangingPw}
-                                        className={`flex-1 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-500 text-white font-bold text-xs py-2 rounded-lg transition-all shadow-sm cursor-pointer ${isChangingPw ? "flex-[2]" : ""}`}>
-                                        {isChangingPw ? (
-                                          <span className="flex items-center justify-center space-x-1.5">
-                                            <RefreshCw className="w-3 h-3 animate-spin" />
-                                            <span>{changePwProgress || t("正在处理...")}</span>
-                                          </span>
-                                        ) : t("确认修改")}
-                                      </button>
-                                    </div>
-                                  </form>
-                                )}
-                                    </div>
-                                  </div>
-                                </div>
-                              </div>
-
-                              {/* Auto lock + Software update (combined card) */}
-                              <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm text-left">
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8">
-                                  {/* 左：自动锁定 */}
-                                  <div className="flex flex-col h-full min-w-0">
-                                    <div className="border-b border-slate-100 pb-4">
-                                      <h4 className="text-xs font-black text-slate-800 flex items-center space-x-2 uppercase tracking-wide">
-                                        <Clock className="w-4 h-4 text-indigo-500" />
-                                        <span>{t("自动锁定")}</span>
-                                      </h4>
-                                      <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">{t("超时后自动擦除内存中的密钥。")}</p>
-                                    </div>
-                                    <div className="pt-3">
-                                    <div className="relative">
+                                    <div className="relative shrink-0">
                                       <button type="button" onClick={() => setAutoLockOpen(!autoLockOpen)}
-                                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-700 outline-none focus:border-indigo-500 cursor-pointer flex items-center justify-between transition-all">
-                                        <span className="font-semibold text-slate-800">{getTimeoutLabel(autoLockTimeout)}</span>
-                                        <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 shrink-0 ${autoLockOpen ? "rotate-180 text-indigo-500" : ""}`} />
+                                        className="min-w-[136px] bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 flex items-center justify-between gap-2 transition cursor-pointer">
+                                        <span>{getTimeoutLabel(autoLockTimeout)}</span>
+                                        <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 shrink-0 ${autoLockOpen ? "rotate-180 text-indigo-600" : ""}`} />
                                       </button>
                                       {autoLockOpen && (
                                         <>
                                           <div className="fixed inset-0 z-10 cursor-default" onClick={() => setAutoLockOpen(false)} />
-                                          <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200/90 rounded-lg shadow-lg py-1 z-20">
+                                          <div className="absolute right-0 top-full mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-20">
                                             {[0, 1, 5, 15, 30, 60].map(val => (
                                               <button key={val} type="button" onClick={() => { setAutoLockTimeout(val); setAutoLockOpen(false); showToast(tf.autoLockSet(getTimeoutLabel(val))); }}
-                                                className={`w-full text-left px-2.5 py-1.5 text-[11px] flex items-center justify-between transition-colors cursor-pointer ${autoLockTimeout === val ? "bg-indigo-50 text-indigo-700 font-bold" : "text-slate-700 hover:bg-slate-50"}`}>
+                                                className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between transition-colors cursor-pointer ${autoLockTimeout === val ? "bg-indigo-50 text-indigo-700 font-semibold" : "text-slate-700 hover:bg-slate-50"}`}>
                                                 <span>{val === 0 ? t("从不锁定 (不推荐)") : getTimeoutLabel(val)}</span>
-                                                {autoLockTimeout === val && <Check className="w-3.5 h-3.5 text-indigo-500 shrink-0" />}
+                                                {autoLockTimeout === val && <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
                                               </button>
                                             ))}
                                           </div>
                                         </>
                                       )}
                                     </div>
-                                    </div>
                                   </div>
 
-                                  {/* Right: software update */}
-                                  <div className="flex flex-col h-full min-w-0 md:border-l md:border-slate-100 md:pl-8">
-                                    <div className="border-b border-slate-100 pb-4">
-                                      <h4 className="text-xs font-black text-slate-800 flex items-center space-x-2 uppercase tracking-wide">
-                                        <RefreshCw className="w-4 h-4 text-indigo-500" />
-                                        <span>{t("软件更新")}</span>
-                                      </h4>
-                                      <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">
-                                        {t("从 GitHub Releases 检查并安装新版本。")}
-                                      </p>
-                                    </div>
-                                    <div className="pt-3 space-y-3">
-                                    <div className="flex items-center justify-between gap-3">
-                                      <span className="text-[11px] font-mono text-slate-600">{t("当前版本")}: {appVersion || "…"}</span>
+                                  {/* 行 2：修改主密码 */}
+                                  <div className="p-4 sm:px-5">
+                                    <div className="flex items-center justify-between gap-4">
+                                      <div className="flex items-center gap-3 min-w-0">
+                                        <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                                          <KeyRound className="w-4 h-4" />
+                                        </div>
+                                        <div className="min-w-0">
+                                          <p className="text-sm font-semibold text-slate-900">{t("修改主密码")}</p>
+                                          <p className="text-xs text-slate-500 mt-0.5">{t("验证当前主密码后即可更换，已保存的数据会用新密码重新加密。")}</p>
+                                        </div>
+                                      </div>
                                       <button type="button"
-                                        onClick={updaterAvailable ? openUpdateModal : handleCheckUpdate}
-                                        disabled={updaterChecking}
-                                        className={`bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white font-bold text-xs px-4 py-2 rounded-lg transition-colors shadow-sm cursor-pointer disabled:cursor-not-allowed flex items-center space-x-1.5 shrink-0 ${updaterAvailable ? "ring-2 ring-indigo-200" : ""}`}>
-                                        {updaterChecking && <RefreshCw className="w-3 h-3 animate-spin" />}
-                                        <span>{updaterChecking ? t("检查中...") : updaterAvailable ? `${t("发现新版本")} v${updaterAvailable.version}` : t("检查更新")}</span>
+                                        onClick={() => {
+                                          if (showChangePassword) {
+                                            setShowChangePassword(false);
+                                            setShowChangePwOld(false);
+                                            setShowChangePwNew(false);
+                                            setShowChangePwConfirm(false);
+                                            setChangePwError("");
+                                          } else {
+                                            setShowChangePassword(true);
+                                          }
+                                        }}
+                                        className="shrink-0 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer">
+                                        {showChangePassword ? t("收起") : t("修改主密码")}
                                       </button>
                                     </div>
-                                    {updaterStatus && <p className="text-[10px] text-slate-500 leading-relaxed break-words max-h-20 overflow-y-auto">{updaterStatus}</p>}
-                                    </div>
+
+                                    {showChangePassword && (
+                                      <div className="mt-4 pt-4 border-t border-slate-100">
+                                        <form onSubmit={handleChangePassword} className="bg-slate-50/90 border border-slate-200/70 rounded-xl p-4 space-y-3.5" noValidate>
+                                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                            <div>
+                                              <label className="block text-xs font-medium text-slate-600 mb-1">{t("旧主密码")}</label>
+                                              <div className="relative">
+                                                <input type={showChangePwOld ? "text" : "password"} required value={changePwOld}
+                                                  onChange={(e) => { setChangePwOld(e.target.value); setChangePwError(""); }}
+                                                  placeholder={t("请输入当前主密码")}
+                                                  className="w-full bg-white border border-slate-200 focus:border-indigo-500 rounded-lg pl-3 pr-8 py-2 text-xs outline-none text-slate-800" />
+                                                <button type="button"
+                                                  onClick={() => setShowChangePwOld(!showChangePwOld)}
+                                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-600 transition-colors cursor-pointer"
+                                                  title={showChangePwOld ? t("隐藏") : t("显示")}>
+                                                  {showChangePwOld ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                                </button>
+                                              </div>
+                                            </div>
+                                            <div>
+                                              <label className="block text-xs font-medium text-slate-600 mb-1">{t("新主密码（≥8位）")}</label>
+                                              <div className="relative">
+                                                <input type={showChangePwNew ? "text" : "password"} required value={changePwNew}
+                                                  onChange={(e) => { setChangePwNew(e.target.value); setChangePwError(""); }}
+                                                  placeholder={t("请输入新密码")}
+                                                  className="w-full bg-white border border-slate-200 focus:border-indigo-500 rounded-lg pl-3 pr-8 py-2 text-xs outline-none text-slate-800" />
+                                                <button type="button"
+                                                  onClick={() => setShowChangePwNew(!showChangePwNew)}
+                                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-600 transition-colors cursor-pointer"
+                                                  title={showChangePwNew ? t("隐藏") : t("显示")}>
+                                                  {showChangePwNew ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                                </button>
+                                              </div>
+                                            </div>
+                                            <div>
+                                              <label className="block text-xs font-medium text-slate-600 mb-1">{t("确认新密码")}</label>
+                                              <div className="relative">
+                                                <input type={showChangePwConfirm ? "text" : "password"} required value={changePwConfirm}
+                                                  onChange={(e) => { setChangePwConfirm(e.target.value); setChangePwError(""); }}
+                                                  placeholder={t("再次输入新密码")}
+                                                  className="w-full bg-white border border-slate-200 focus:border-indigo-500 rounded-lg pl-3 pr-8 py-2 text-xs outline-none text-slate-800" />
+                                                <button type="button"
+                                                  onClick={() => setShowChangePwConfirm(!showChangePwConfirm)}
+                                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-600 transition-colors cursor-pointer"
+                                                  title={showChangePwConfirm ? t("隐藏") : t("显示")}>
+                                                  {showChangePwConfirm ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                                </button>
+                                              </div>
+                                            </div>
+                                          </div>
+
+                                          {changePwError && (
+                                            <p className="text-xs text-rose-600 font-medium">{changePwError}</p>
+                                          )}
+
+                                          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                                            <div className="flex items-center gap-2">
+                                              <span className="text-xs font-medium text-slate-600">{t("密码保护强度：")}</span>
+                                              <div className="inline-flex bg-white border border-slate-200 rounded-lg p-0.5">
+                                                <button type="button" onClick={() => setChangePwNewKdf("argon2id")}
+                                                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${changePwNewKdf === "argon2id" ? "bg-indigo-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}>
+                                                  {t("更强（推荐）")}
+                                                </button>
+                                                <button type="button" onClick={() => setChangePwNewKdf("pbkdf2")}
+                                                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${changePwNewKdf === "pbkdf2" ? "bg-indigo-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}>
+                                                  {t("标准兼容")}
+                                                </button>
+                                              </div>
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                              {!isChangingPw && (
+                                                <button type="button"
+                                                  onClick={() => { setShowChangePassword(false); setShowChangePwOld(false); setShowChangePwNew(false); setShowChangePwConfirm(false); setChangePwError(""); }}
+                                                  className="px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">
+                                                  {t("取消")}
+                                                </button>
+                                              )}
+                                              <button type="submit" disabled={isChangingPw}
+                                                className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white text-xs font-semibold shadow-sm cursor-pointer disabled:cursor-not-allowed flex items-center gap-1.5">
+                                                {isChangingPw && <RefreshCw className="w-3 h-3 animate-spin" />}
+                                                <span>{isChangingPw ? (changePwProgress || t("正在处理...")) : t("确认修改")}</span>
+                                              </button>
+                                            </div>
+                                          </div>
+                                        </form>
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
-                              </div>
+                              </section>
 
-                              {/* Local auto backups (v1.8.0) */}
-                              <VaultBackupCard />
+                              {/* ================= ② 同步与备份 ================= */}
+                              <section className="space-y-2.5">
+                                <h3 className="text-xs font-semibold text-slate-500 px-1">{t("同步与备份")}</h3>
+                                <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm divide-y divide-slate-100 text-left">
+                                  <WebDavCard webdav={webdav} />
+                                  <LocalBackupCard />
+                                </div>
+                              </section>
 
-                              {/* WebDAV sync (v1.8.0) */}
-                              <WebDavCard masterKey={masterKey} />
+                              {/* ================= ③ 导入与导出 ================= */}
+                              <section className="space-y-2.5">
+                                <h3 className="text-xs font-semibold text-slate-500 px-1">{t("导入与导出")}</h3>
+                                <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm divide-y divide-slate-100 text-left">
 
+                                  {/* 行 1：JSON 备份与恢复 */}
+                                  <div className="p-4 sm:px-5">
+                                    <div className="flex flex-wrap items-center justify-between gap-4">
+                                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                                        <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                                          <FileText className="w-4 h-4" />
+                                        </div>
+                                        <div className="min-w-0">
+                                          <div className="flex items-center gap-2">
+                                            <p className="text-sm font-semibold text-slate-900">{t("JSON 备份与恢复")}</p>
+                                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/60 text-xs font-medium">{t("已加密")}</span>
+                                          </div>
+                                          <p className="text-xs text-slate-500 mt-0.5">{t("包含全部账号与文件夹，导出文件已使用当前主密码加密，恢复时需验证对应主密码。")}</p>
+                                        </div>
+                                      </div>
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        <button type="button" onClick={handleExportData}
+                                          className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                                          <Download className="w-3.5 h-3.5" />
+                                          <span>{t("导出备份")}</span>
+                                        </button>
+                                        <button type="button" onClick={() => setJsonImportExpanded(!jsonImportExpanded)}
+                                          className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${jsonImportExpanded ? "bg-indigo-50 border-indigo-200 text-indigo-700" : "bg-white hover:bg-slate-50 border-slate-200 text-slate-700"}`}>
+                                          <Upload className="w-3.5 h-3.5" />
+                                          <span>{t("导入备份")}</span>
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    {jsonImportExpanded && (
+                                      <div className="mt-4 pt-4 border-t border-slate-100">
+                                        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50/90 border border-slate-200/70 rounded-xl p-3">
+                                          <div className="inline-flex bg-white border border-slate-200 rounded-lg p-0.5">
+                                            <button type="button" onClick={() => setImportStrategy("merge")}
+                                              className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${importStrategy === "merge" ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-50"}`}>
+                                              {t("合并导入 (不覆盖现有凭证)")}
+                                            </button>
+                                            <button type="button" onClick={() => setImportStrategy("overwrite")}
+                                              className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${importStrategy === "overwrite" ? "bg-rose-600 text-white" : "text-slate-600 hover:text-rose-600"}`}>
+                                              {t("覆盖导入 (清空并完全替换)")}
+                                            </button>
+                                          </div>
+                                          <button type="button" onClick={handleImportFile}
+                                            className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer">
+                                            {t("选择备份 JSON 文件")}
+                                          </button>
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {/* 行 2：KeePass 通用格式 */}
+                                  <div className="p-4 sm:px-5 flex flex-wrap items-center justify-between gap-4">
+                                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                                      <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                                        <Lock className="w-4 h-4" />
+                                      </div>
+                                      <div className="min-w-0">
+                                        <p className="text-sm font-semibold text-slate-900">{t("KeePass 通用格式（.kdbx）")}</p>
+                                        <p className="text-xs text-slate-500 mt-0.5">{t("兼容 KeePass / KeePassXC 等通用密码管理器，导入导出均受独立文件密码保护。")}</p>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      <button type="button" onClick={handleKdbxExport}
+                                        className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                                        <Download className="w-3.5 h-3.5" />
+                                        <span>{t("导出 .kdbx")}</span>
+                                      </button>
+                                      <button type="button" onClick={handleKdbxImport}
+                                        className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                                        <Upload className="w-3.5 h-3.5" />
+                                        <span>{t("导入 .kdbx")}</span>
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  {/* 行 3：从浏览器或其他密码管理器导入 */}
+                                  <div className="p-4 sm:px-5 flex flex-wrap items-center justify-between gap-4">
+                                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                                      <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                                        <Globe className="w-4 h-4" />
+                                      </div>
+                                      <div className="min-w-0">
+                                        <p className="text-sm font-semibold text-slate-900">{t("从浏览器或其他密码管理器导入")}</p>
+                                        <p className="text-xs text-slate-500 mt-0.5">{t("支持 Chrome/Edge/Firefox/1Password/LastPass/Bitwarden/Safari 的 CSV 或 JSON 文件。")}</p>
+                                      </div>
+                                    </div>
+                                    <button type="button" onClick={handleBrowserImport}
+                                      className="shrink-0 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                                      <Upload className="w-3.5 h-3.5" />
+                                      <span>{t("选择密码文件")}</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              </section>
+
+                              {/* ================= ④ 关于 ================= */}
+                              <section className="space-y-2.5">
+                                <h3 className="text-xs font-semibold text-slate-500 px-1">{t("关于")}</h3>
+                                <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm divide-y divide-slate-100 text-left">
+
+                                  {/* 行 1：软件更新 */}
+                                  <div className="p-4 sm:px-5 flex items-center justify-between gap-4">
+                                    <div className="flex items-center gap-3 min-w-0">
+                                      <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                                        <RefreshCw className="w-4 h-4" />
+                                      </div>
+                                      <div className="min-w-0">
+                                        <p className="text-sm font-semibold text-slate-900">{t("软件更新")}</p>
+                                        <p className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
+                                          <span>{t("当前版本")}</span>
+                                          <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 font-mono font-medium leading-none">v{appVersion || "…"}</span>
+                                          <span className="text-slate-300">·</span>
+                                          <span className="break-words">{updaterStatus || t("检查是否有可用的新版本")}</span>
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <button type="button"
+                                      onClick={updaterAvailable ? openUpdateModal : handleCheckUpdate}
+                                      disabled={updaterChecking}
+                                      className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed ${updaterAvailable ? "bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm" : "bg-white hover:bg-slate-50 border border-slate-200 text-slate-700"}`}>
+                                      <RefreshCw className={`w-3.5 h-3.5 ${updaterChecking ? "animate-spin" : ""}`} />
+                                      <span>{updaterChecking ? t("检查中...") : updaterAvailable ? `${t("发现新版本")} v${updaterAvailable.version}` : t("检查更新")}</span>
+                                    </button>
+                                  </div>
+
+                                  {/* 行 2：关于 SecureVault（整行可点击导航行） */}
+                                  <button type="button" onClick={() => setAboutOpen(true)}
+                                    className="w-full text-left p-4 sm:px-5 flex items-center justify-between gap-4 hover:bg-slate-50/80 transition-colors cursor-pointer rounded-b-2xl group">
+                                    <div className="flex items-center gap-3 min-w-0">
+                                      <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 group-hover:bg-indigo-50 group-hover:text-indigo-600 transition-colors flex items-center justify-center shrink-0">
+                                        <ShieldCheck className="w-4 h-4" />
+                                      </div>
+                                      <div className="min-w-0">
+                                        <p className="text-sm font-semibold text-slate-900">{t("关于 SecureVault")}</p>
+                                        <p className="text-xs text-slate-500 mt-0.5">{t("隐私政策、安全说明、开源许可、联系我们")}</p>
+                                      </div>
+                                    </div>
+                                    <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all shrink-0" />
+                                  </button>
+                                </div>
+                              </section>
                             </div>
                           </div>
                         </div>
@@ -2577,7 +2603,7 @@ export default function App() {
                           generatorHistory={generatorHistory}
                           onGenerate={generatePassword}
                           onSaveToHistory={saveGeneratedToHistory}
-                          onClearHistory={clearGeneratorHistory}
+                          onClearHistory={() => setClearHistoryConfirm(true)}
                           onCopy={copyToClipboard}
                           calculateEntropy={calculateEntropy}
                           calculatePassphraseEntropy={calculatePassphraseEntropy}
@@ -2612,20 +2638,20 @@ export default function App() {
                       <div className="flex items-center space-x-2">
                         <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0"></div>
                         <p className="leading-none truncate">
-                          <span className="font-bold text-slate-700">{t("100% 纯本地离线安全沙箱")}</span>
+                          <span className="font-bold text-slate-700">{t("100% 本地离线运行")}</span>
                           <span className="text-slate-300 mx-2">|</span>
-                          <span className="text-slate-500">{t("所有凭证经高强度算法本端加密存储，支持完全断网独立运行。")}</span>
+                          <span className="text-slate-500">{t("所有数据使用高强度加密存储，完全离线运行。")}</span>
                         </p>
                       </div>
                       
                       <div className="flex items-center space-x-5 font-mono text-[9px] shrink-0 text-slate-400 self-end md:self-auto">
                         <div>
-                          <span className="text-slate-500 font-bold">{t("物理派生：")}</span>
+                          <span className="text-slate-500 font-bold">{t("加密状态：")}</span>
                           <span>{selectedKdf === "argon2id" ? "Argon2id (64MB)" : "PBKDF2-HMAC-SHA256"}</span>
                         </div>
                         <div>
-                          <span className="text-slate-500 font-bold">{t("加密算法：")}</span>
-                          <span>{masterKey ? t("AES-256-GCM 硬件级") : t("未派生")}</span>
+                          <span className="text-slate-500 font-bold">{t("密码保护强度：")}</span>
+                          <span>{masterKey ? t("已加密（AES-256-GCM）") : t("已锁定")}</span>
                         </div>
                       </div>
                     </div>
@@ -2641,14 +2667,14 @@ export default function App() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
           <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-sm w-full shadow-2xl relative font-sans">
             <h3 className="text-sm font-bold text-slate-900 mb-1">{t("新建本地分类文件夹")}</h3>
-            <p className="text-[11px] text-slate-500 mb-4">{t("创建后，您的密码项可直接归入此类文件夹做密文聚合分类。")}</p>
+            <p className="text-[11px] text-slate-500 mb-4">{t("创建后将凭证放入此文件夹即可分类管理。")}</p>
             
             <form onSubmit={handleAddFolder} noValidate className="space-y-4">
               <div>
                 <label className="block text-[10px] font-bold text-slate-400 tracking-wider uppercase mb-1">{t("分类名称")}</label>
                 <input
                   type="text"
-                  placeholder={t("如: 服务器密钥, 临时网购账户")}
+                  placeholder={t("如：工作账号、临时注册")}
                   value={newFolderName}
                   onChange={(e) => {
                     setNewFolderName(e.target.value);
@@ -2698,7 +2724,7 @@ export default function App() {
               <span>{t("导入 KeePass 数据库")}</span>
             </h3>
             <p className="text-[11px] text-slate-500 mb-4">
-              {t("请输入该")} <b>.kdbx</b> {t("文件的密码进行解密（与 SecureVault 主密码无关）。")}
+              {t("请输入该")} <b>.kdbx</b> {t("文件的密码进行解锁（与 SecureVault 主密码无关）。")}
             </p>
 
             <form onSubmit={handleKdbxImportPasswordSubmit} noValidate className="space-y-4">
@@ -2749,12 +2775,12 @@ export default function App() {
                   {isKdbxImporting ? (
                     <>
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>{t("解密中...")}</span>
+                      <span>{t("解锁中…")}</span>
                     </>
                   ) : (
                     <>
                       <DatabaseBackup className="w-3.5 h-3.5" />
-                      <span>{t("解密并预览")}</span>
+                      <span>{t("解锁并预览")}</span>
                     </>
                   )}
                 </button>
@@ -2895,6 +2921,80 @@ export default function App() {
           onConfirm={confirmDeleteAction}
           onCancel={() => setDeleteConfirm(null)}
         />
+      )}
+
+      {/* About modal */}
+      <AboutModal
+        open={aboutOpen}
+        onClose={() => setAboutOpen(false)}
+        version={appVersion}
+      />
+
+      {/* Clear generator history confirmation */}
+      {clearHistoryConfirm && (
+        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setClearHistoryConfirm(false)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 text-left" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-sm font-black text-slate-800">{t("清空最近生成记录？")}</h3>
+            <p className="text-[11px] text-slate-500 mt-2 leading-relaxed">
+              {t("清空后将无法找回此前生成的临时密码，请确认重要密码已保存至保险箱。")}
+            </p>
+            <div className="mt-4 flex justify-end space-x-2">
+              <button
+                type="button"
+                onClick={() => setClearHistoryConfirm(false)}
+                className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs px-4 py-2 rounded-lg transition-colors cursor-pointer"
+              >
+                {t("取消")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearGeneratorHistory();
+                  setClearHistoryConfirm(false);
+                  showToast(t("已清空最近生成记录"));
+                }}
+                className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs px-4 py-2 rounded-lg transition-colors cursor-pointer"
+              >
+                {t("清空")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* WebDAV sync conflict modal (global: manual sync + auto-sync) */}
+      {webdav.conflict && (
+        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={webdav.dismissConflict}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 text-left" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-sm font-black text-slate-800">{t("同步冲突")}</h3>
+            <p className="text-[11px] text-slate-500 mt-2 leading-relaxed">
+              {t("本地与服务器都有更新，请选择保留哪一份：")}
+            </p>
+            <div className="mt-4 space-y-2">
+              <button
+                type="button"
+                onClick={() => webdav.resolveConflict("upload")}
+                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2.5 rounded-lg transition-colors cursor-pointer"
+              >
+                {t("用本地覆盖服务器")}
+              </button>
+              <button
+                type="button"
+                onClick={() => webdav.resolveConflict("download")}
+                className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2.5 rounded-lg transition-colors cursor-pointer"
+              >
+                {t("用服务器覆盖本地")}
+              </button>
+              <button
+                type="button"
+                onClick={webdav.dismissConflict}
+                className="w-full text-[11px] font-medium text-slate-500 hover:text-slate-700 py-1.5 cursor-pointer"
+              >
+                {t("取消")}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Up-to-date result modal */}

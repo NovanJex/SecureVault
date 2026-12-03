@@ -36,7 +36,7 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = ({
         <ShieldCheck className="w-5 h-5 text-blue-600 shrink-0" />
         <div>
           <h3 className="text-xs font-bold text-slate-800 leading-tight">{t("安全凭证控制台")}</h3>
-          <p className="text-[10px] text-slate-400 mt-0.5">{t("本地沙盒安全区解密视图")}</p>
+          <p className="text-[10px] text-slate-400 mt-0.5">{t("已解锁")}</p>
         </div>
       </div>
       <div className="flex items-center space-x-1.5 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200 shrink-0 self-start md:self-auto">
@@ -103,7 +103,7 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6">
                 <Field label={t("用户名 / 登录邮箱")} value={item.username || ""} onCopy={() => onCopy(item.username || "", t("用户名"))} />
                 <div className="border-b border-slate-100 pb-2.5 relative group">
-                  <p className="text-[10px] font-bold text-slate-400 tracking-wider uppercase">{t("密码安全密文")}</p>
+                  <p className="text-[10px] font-bold text-slate-400 tracking-wider uppercase">{t("密码")}</p>
                   <div className="flex items-center justify-between mt-1.5">
                     <p className="text-xs font-bold text-slate-800 font-mono tracking-widest">
                       {revealedPasswords[item.id] ? item.password : "••••••••••••••••"}
@@ -161,7 +161,7 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = ({
                 <PlainField label={t("常用登记所有人/姓名")} value={item.identityName || ""} />
                 <Field label={t("关联绑定/申诉邮箱")} value={item.identityEmail || ""} onCopy={() => onCopy(item.identityEmail || "", t("邮箱"))} />
                 <Field label={t("注册密保手机号")} value={item.identityPhone || ""} onCopy={() => onCopy(item.identityPhone || "", t("手机"))} />
-                <Field label={t("常用于配送 / 绑定物理地址")} value={item.identityAddress || ""} onCopy={() => onCopy(item.identityAddress || "", t("地址"))} />
+                <Field label={t("常用于配送 / 绑定地址")} value={item.identityAddress || ""} onCopy={() => onCopy(item.identityAddress || "", t("地址"))} />
               </div>
             )}
 
@@ -234,7 +234,7 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = ({
                 <div>
                   <h4 className="text-xs font-bold text-slate-800">{t("本地密码强度诊断度量")}</h4>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    {item.strength === "strong" && t("高热力学熵值保护，抵御超级计算机暴力破解。")}
+                    {item.strength === "strong" && t("密码强度很高。")}
                     {item.strength === "medium" && t("基本符合安全合规，但建议加入特殊符号强化。")}
                     {item.strength === "weak" && t("警告：密码强度极低，且检测到重复关联，极易遭受撞库。")}
                   </p>
@@ -256,8 +256,8 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = ({
               </svg>
             </div>
             <div>
-              <div className="text-xs font-bold text-slate-800">{t("军工级零知识端到端加密防护")}</div>
-              <div className="text-[10px] text-slate-500">{t("此保险箱受 AES-256-GCM 算法保护。密钥不落盘、不离港、绝不传输。")}</div>
+              <div className="text-xs font-bold text-slate-800">{t("本地加密保护")}</div>
+              <div className="text-[10px] text-slate-500">{t("数据使用 AES-256-GCM 加密，密钥仅保存在本机内存中。")}</div>
             </div>
           </div>
           <div className="flex justify-between items-center text-[10px] text-slate-400 font-mono select-none">

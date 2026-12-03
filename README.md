@@ -5,7 +5,7 @@
 <h1 align="center">SecureVault</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.8.0-blue.svg" alt="version" />
+  <img src="https://img.shields.io/badge/version-1.8.1-blue.svg" alt="version" />
   <img src="https://img.shields.io/badge/Tauri-v2-FFC131?logo=tauri" alt="Tauri" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React" />
   <img src="https://img.shields.io/badge/Rust-🦀-orange?logo=rust" alt="Rust" />
@@ -23,6 +23,8 @@
 
 <p align="center">
   📖 <a href="README_EN.md">English Documentation</a>
+  &nbsp;·&nbsp;
+  📱 <a href="https://github.com/NovanJex/SecureVault-Mobile">移动端仓库</a>
 </p>
 
 ---
@@ -42,6 +44,14 @@
 > 🍎 **macOS 提示**：请先将 SecureVault.app 拖入「应用程序」文件夹再启动（直接从 DMG 挂载盘运行会导致每次启动都弹出安全授权）。如提示"无法验证开发者"，在「系统设置 → 隐私与安全性」点「仍要打开」，或终端执行 `xattr -cr /Applications/SecureVault.app` 后重新打开。
 >
 > 🐧 **Linux 提示**：老系统 (Ubuntu 20.04-) 需执行 `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev`；新系统 (Ubuntu 24.04+) 如缺少 libfuse2，运行 `./SecureVault-X.X.X-x86_64.AppImage --appimage-extract-and-run` 即可。
+
+---
+
+## 🔄 与移动端互通同步
+
+移动端应用已发布，支持 HarmonyOS NEXT / Android / iOS：[前往移动端 Releases 下载](https://github.com/NovanJex/SecureVault-Mobile/releases)。
+
+手机与桌面端数据格式 100% 互通：两端填写**相同的 HTTPS WebDAV 地址和相同主密码**，即可双向加密同步；也可以通过加密 `.json` 备份或 KeePass `.kdbx` 文件离线互导。
 
 ---
 
@@ -233,6 +243,7 @@ npm run tauri build
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
+| `v1.8.1` | 2026-12-03 | 全新设置中心与关于弹窗、WebDAV 体验优化、创建/解锁/启动页重设计、生成器历史按模式隔离、Steam Guard 验证码、KeePass 字段保真 |
 | `v1.8.0` | 2026-11-11 | WebDAV 应用内同步、本地自动备份轮转、密码老化检测；移除自定义数据目录（由 WebDAV 同步替代） |
 | `v1.7.1` | 2026-11-04 | 应用内更新弹窗、启动自动检查与 NEW 徽章、「已是最新版本」弹窗、Release 资产精简、README 界面预览 |
 | `v1.7.0` | 2026-10-31 | 自定义数据目录、应用内在线更新、扩展模板多语言、Release 说明双语、后端错误消息多语言 |

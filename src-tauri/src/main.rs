@@ -272,12 +272,37 @@ fn normalize_totp_secret(secret: &str) -> String {
         .to_string()
 }
 
-// 10. 生成 TOTP 两步验证码（RFC 6238 标准，Base32 密钥，30 秒周期 6 位码）
+const STEAM_CHARS: &[u8; 26] = b"23456789BCDFGHJKMNPQRTVWXY";
+
+fn generate_steam_code_from_hmac(hmac: &[u8]) -> Result<String, String> {
+    if hmac.len() < 20 {
+        return Err("ERR_TOTP_GEN: invalid hmac length".to_string());
+    }
+    let offset = (hmac[19] & 0x0f) as usize;
+    let mut full_code = ((hmac[offset] as u32 & 0x7f) << 24)
+        | ((hmac[offset + 1] as u32 & 0xff) << 16)
+        | ((hmac[offset + 2] as u32 & 0xff) << 8)
+        | (hmac[offset + 3] as u32 & 0xff);
+    let mut out = String::with_capacity(5);
+    for _ in 0..5 {
+        out.push(STEAM_CHARS[(full_code % 26) as usize] as char);
+        full_code /= 26;
+    }
+    Ok(out)
+}
+
+// 10. 生成 TOTP 两步验证码（RFC 6238 标准 6 位码 + Steam Guard steam:// 5 位字母数字码）
 #[tauri::command]
 fn generate_totp(secret: String) -> Result<TotpResponse, String> {
     use totp_rs::{Algorithm, Secret, TOTP};
 
-    let normalized = normalize_totp_secret(&secret);
+    let trimmed = secret.trim();
+    let (is_steam, raw_secret) = if trimmed.len() >= 8 && trimmed[..8].eq_ignore_ascii_case("steam://") {
+        (true, &trimmed[8..])
+    } else {
+        (false, trimmed)
+    };
+    let normalized = normalize_totp_secret(raw_secret);
     if normalized.is_empty() {
         return Err("ERR_TOTP_EMPTY".to_string());
     }
@@ -288,6 +313,16 @@ fn generate_totp(secret: String) -> Result<TotpResponse, String> {
     // 80 bits（16 字符）密钥，Google Authenticator 等主流验证器均接受，
     // 故使用 new_unchecked 跳过长度限制（Base32 合法性校验仍在上方保留）
     let totp = TOTP::new_unchecked(Algorithm::SHA1, 6, 0, 30, bytes);
+    if is_steam {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| format!("ERR_TOTP_GEN: {}", e))?
+            .as_secs();
+        let hmac = totp.sign(now);
+        let code = generate_steam_code_from_hmac(&hmac)?;
+        let remaining = 30 - (now % 30);
+        return Ok(TotpResponse { code, remaining });
+    }
     let code = totp.generate_current().map_err(|e| format!("ERR_TOTP_GEN: {}", e))?;
     let remaining = totp.ttl().unwrap_or(0);
 
@@ -372,18 +407,44 @@ fn export_kdbx(path: String, items_json: String, password: String) -> Result<(),
             entry.fields.insert("Notes".into(), Value::Unprotected(get_str(item, "notes")));
 
             let item_type = get_str(item, "type");
+            if !item_type.is_empty() {
+                entry.fields.insert("SecureVaultType".into(), Value::Unprotected(item_type.clone()));
+            }
             if item_type == "card" {
+                let cn = get_str(item, "cardName");
+                if !cn.is_empty() {
+                    entry.fields.insert("持卡人".into(), Value::Unprotected(cn));
+                }
                 entry.fields.insert("卡号".into(), Value::Unprotected(get_str(item, "cardNumber")));
                 entry.fields.insert("有效期".into(), Value::Unprotected(get_str(item, "cardExpiry")));
                 entry.fields.insert("CVV".into(), Value::Unprotected(get_str(item, "cardCvv")));
+            } else if item_type == "identity" {
+                let i_name = get_str(item, "identityName");
+                let i_email = get_str(item, "identityEmail");
+                let i_phone = get_str(item, "identityPhone");
+                let i_addr = get_str(item, "identityAddress");
+                if !i_name.is_empty() {
+                    entry.fields.insert("姓名".into(), Value::Unprotected(i_name));
+                }
+                if !i_email.is_empty() {
+                    entry.fields.insert("邮箱".into(), Value::Unprotected(i_email));
+                }
+                if !i_phone.is_empty() {
+                    entry.fields.insert("电话".into(), Value::Unprotected(i_phone));
+                }
+                if !i_addr.is_empty() {
+                    entry.fields.insert("地址".into(), Value::Unprotected(i_addr));
+                }
             }
             if item.get("isFavorite").and_then(|v| v.as_bool()).unwrap_or(false) {
                 entry.fields.insert("SecureVaultFavorite".into(), Value::Unprotected("1".into()));
             }
             // 自定义字段写回 KDBX custom fields（跳过标准字段，防止覆盖密码/标题等核心字段）
-            const RESERVED: [&str; 10] = [
+            const RESERVED: [&str; 16] = [
                 "Title", "UserName", "Password", "URL", "Notes",
-                "SecureVaultFavorite", "otp", "卡号", "有效期", "CVV",
+                "SecureVaultFavorite", "SecureVaultType", "otp",
+                "持卡人", "卡号", "有效期", "CVV",
+                "姓名", "邮箱", "电话", "地址",
             ];
             if let Some(custom) = item.get("customFields").and_then(|v| v.as_object()) {
                 for (k, v) in custom {
@@ -725,6 +786,32 @@ fn validate_webdav_url(url: &str) -> Result<(), String> {
     Err("ERR_WEBDAV_URL: 仅支持 https:// 服务器地址（本地测试除外）".to_string())
 }
 
+/// 将用户输入的地址规范化为最终同步文件 URL：
+/// - 以 `/` 结尾的目录 → 拼接 `vault.enc`
+/// - 最后一段不含 `.`（目录名）或纯域名 → 拼接 `/vault.enc`
+/// - 已包含扩展名（如 `vault.enc`）→ 原样返回
+fn normalize_webdav_url(url: &str) -> Result<String, String> {
+    validate_webdav_url(url)?;
+    let u = url.trim();
+    if u.ends_with('/') {
+        return Ok(format!("{}vault.enc", u));
+    }
+    // 取 scheme:// 之后的路径部分
+    let after_scheme = u.split_once("://").map(|(_, rest)| rest).unwrap_or("");
+    let last_segment = match after_scheme.find('/') {
+        None => "", // 纯域名，无路径
+        Some(idx) => after_scheme[idx..]
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or(""),
+    };
+    if last_segment.is_empty() || !last_segment.contains('.') {
+        return Ok(format!("{}/vault.enc", u));
+    }
+    Ok(u.to_string())
+}
+
 fn webdav_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(45))
@@ -756,10 +843,10 @@ fn map_webdav_status(code: u16, action: &str) -> String {
 
 #[tauri::command]
 async fn webdav_test(url: String, username: String, password: String) -> Result<String, String> {
-    validate_webdav_url(&url)?;
+    let normalized = normalize_webdav_url(&url)?;
     let client = webdav_client()?;
     let resp = client
-        .head(url.trim())
+        .head(&normalized)
         .basic_auth(&username, Some(&password))
         .send()
         .await
@@ -775,10 +862,10 @@ async fn webdav_test(url: String, username: String, password: String) -> Result<
 
 #[tauri::command]
 async fn webdav_stat(url: String, username: String, password: String) -> Result<WebDavStat, String> {
-    validate_webdav_url(&url)?;
+    let normalized = normalize_webdav_url(&url)?;
     let client = webdav_client()?;
     let resp = client
-        .head(url.trim())
+        .head(&normalized)
         .basic_auth(&username, Some(&password))
         .send()
         .await
@@ -805,7 +892,7 @@ async fn webdav_upload(
     username: String,
     password: String,
 ) -> Result<WebDavStat, String> {
-    validate_webdav_url(&url)?;
+    let normalized = normalize_webdav_url(&url)?;
     let vault_path = get_vault_path(&app)?;
     if !vault_path.exists() {
         return Err("ERR_WEBDAV_EMPTY: 本地保险箱文件不存在，无法上传".to_string());
@@ -815,7 +902,7 @@ async fn webdav_upload(
 
     let client = webdav_client()?;
     let resp = client
-        .put(url.trim())
+        .put(&normalized)
         .basic_auth(&username, Some(&password))
         .header(reqwest::header::CONTENT_TYPE, "text/plain; charset=utf-8")
         .body(content)
@@ -828,7 +915,7 @@ async fn webdav_upload(
     }
     // 部分服务器 PUT 响应不含 ETag → 再 HEAD 一次取元数据
     let stat_resp = client
-        .head(url.trim())
+        .head(&normalized)
         .basic_auth(&username, Some(&password))
         .send()
         .await
@@ -847,10 +934,10 @@ async fn webdav_download(
     username: String,
     password: String,
 ) -> Result<WebDavDownload, String> {
-    validate_webdav_url(&url)?;
+    let normalized = normalize_webdav_url(&url)?;
     let client = webdav_client()?;
     let resp = client
-        .get(url.trim())
+        .get(&normalized)
         .basic_auth(&username, Some(&password))
         .send()
         .await
@@ -886,11 +973,11 @@ fn save_webdav_config(
     username: String,
     password_enc: String,
 ) -> Result<(), String> {
-    validate_webdav_url(&url)?;
+    let normalized = normalize_webdav_url(&url)?;
     let cfg_path = config_file_path(&app)?;
     let mut cfg = read_config(&app);
     cfg["webdav"] = serde_json::json!({
-        "url": url.trim(),
+        "url": normalized,
         "username": username,
         "passwordEnc": password_enc,
     });
@@ -1018,5 +1105,65 @@ mod tests {
         assert_eq!(url_encode("GitHub"), "GitHub");
         assert_eq!(url_encode("a b"), "a%20b");
         assert_eq!(url_encode("工资卡?备用"), "%E5%B7%A5%E8%B5%84%E5%8D%A1%3F%E5%A4%87%E7%94%A8");
+    }
+}
+
+#[cfg(test)]
+mod webdav_url_tests {
+    use super::normalize_webdav_url;
+
+    #[test]
+    fn normalizes_trailing_slash_directory() {
+        assert_eq!(
+            normalize_webdav_url("https://dav.example.com/dav/SecureVault/").unwrap(),
+            "https://dav.example.com/dav/SecureVault/vault.enc"
+        );
+    }
+
+    #[test]
+    fn normalizes_directory_without_trailing_slash() {
+        assert_eq!(
+            normalize_webdav_url("https://dav.example.com/dav/SecureVault").unwrap(),
+            "https://dav.example.com/dav/SecureVault/vault.enc"
+        );
+    }
+
+    #[test]
+    fn keeps_full_file_url() {
+        assert_eq!(
+            normalize_webdav_url("https://dav.example.com/dav/SecureVault/vault.enc").unwrap(),
+            "https://dav.example.com/dav/SecureVault/vault.enc"
+        );
+    }
+
+    #[test]
+    fn normalizes_bare_domain() {
+        assert_eq!(
+            normalize_webdav_url("https://dav.example.com").unwrap(),
+            "https://dav.example.com/vault.enc"
+        );
+        assert_eq!(
+            normalize_webdav_url("https://dav.example.com/").unwrap(),
+            "https://dav.example.com/vault.enc"
+        );
+    }
+
+    #[test]
+    fn allows_local_http_for_testing() {
+        assert_eq!(
+            normalize_webdav_url("http://127.0.0.1:8080/vault.enc").unwrap(),
+            "http://127.0.0.1:8080/vault.enc"
+        );
+        assert_eq!(
+            normalize_webdav_url("http://localhost:8080/dav/").unwrap(),
+            "http://localhost:8080/dav/vault.enc"
+        );
+    }
+
+    #[test]
+    fn rejects_non_https() {
+        assert!(normalize_webdav_url("http://dav.example.com/vault.enc").is_err());
+        assert!(normalize_webdav_url("ftp://dav.example.com/vault.enc").is_err());
+        assert!(normalize_webdav_url("").is_err());
     }
 }

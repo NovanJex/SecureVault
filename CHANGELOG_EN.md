@@ -4,6 +4,59 @@ English release notes. Only versions with English notes are listed here (startin
 
 ---
 
+## v1.8.1 (2026-12-03)
+
+### 🆕 New
+
+**Redesigned Settings Center**
+- Reorganized into Security / Sync & Backup / Import & Export / About
+- Auto-lock and Change Master Password grouped under Security; password change is now an expandable drawer
+- WebDAV sync and local backups combined; JSON / KeePass / browser import consolidated
+
+**About SecureVault**
+- New About dialog with Privacy Policy, Security, Licenses and Contact
+- Desktop icon, brand info and a GitHub repository link
+
+**Steam Guard codes**
+- TOTP now accepts steam:// secrets and generates 5-character Steam Guard codes
+
+### 🔨 Improved
+
+**Startup / Create / Unlock screens**
+- Splash card size and style aligned with the unlock screen; gradient bar and progress panel added
+- Create screen: 3-segment live strength meter, Caps Lock hint, KDF as two selectable cards
+- Unlock screen: encrypted-status footer, Caps Lock hint and shake feedback on wrong password
+
+**WebDAV experience**
+- Server URLs auto-complete to vault.enc with a live preview of the actual sync file
+- Illustrated setup guide and service presets
+- Auto-sync: check after unlock, debounced upload after save
+- Validation/failure messages moved to toasts; fixed stale messages, cross-page leftovers and sync-button jitter
+- Sync indicator moved after the action buttons without changing card height
+
+**Global toasts**
+- New porcelain-glass style with success / warning / error icons
+- Fixed timer race between consecutive toasts and duplicated icons
+
+**Other**
+- Generator history isolated per mode (random vs. passphrase)
+- Default folder standardized as “Default”; new credentials use it by default
+- KeePass import/export now preserves item type, cardholder and identity fields
+- Removed developer jargon; JSON backup description corrected to “encrypted”
+- README now links the mobile repo and explains two-way sync (HarmonyOS NEXT / Android / iOS)
+
+### 🔧 Fixed
+
+- Fixed false success toasts when creating/unlocking with an empty password
+- Fixed auto-lock / password-change toasts being overwritten by the default lock toast
+- Fixed force reset swallowing errors and still reporting success
+- Fixed toast timer race prematurely closing the next toast
+- Fixed new credentials defaulting to the first custom folder instead of “Default”
+- Fixed folder-delete confirmation copy not matching the actual target folder
+- Fixed stale WebDAV validation messages across pages and error-row layout jumps
+
+---
+
 ## v1.8.0 (2026-11-11)
 
 ### 🆕 New

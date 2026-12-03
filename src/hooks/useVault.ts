@@ -12,6 +12,7 @@ import {
   type VaultPayload,
 } from "../utils/vaultStorage";
 import { encryptVault, decryptVault, deriveMasterKey, computeSha256 } from "../utils/tauriBridge";
+import { normalizeFolderName } from "../utils/vaultStorage";
 import { getVersion } from '@tauri-apps/api/app';
 import { t } from '../i18n';
 
@@ -36,8 +37,8 @@ export interface UseVaultReturn {
   setSelectedKdf: React.Dispatch<React.SetStateAction<"argon2id" | "pbkdf2">>;
 
   // 保险箱生命周期
-  createMasterPassword: (password: string) => Promise<void>;
-  unlockVault: (password: string) => Promise<void>;
+  createMasterPassword: (password: string) => Promise<boolean>;
+  unlockVault: (password: string) => Promise<boolean>;
   lockVault: () => Promise<void>;
   forceResetVault: () => Promise<void>;
   changeMasterPassword: (oldPass: string, newPass: string, newKdf?: "argon2id" | "pbkdf2") => Promise<void>;
@@ -124,32 +125,32 @@ export function useVault(): UseVaultReturn {
   /** 创建主密码并初始化加密保险箱 */
   const createMasterPassword = useCallback(async (password: string) => {
     if (!password.trim() || password.length < 8) {
-      setUnlockError(t("主密码长度至少需要 8 位以确保高强度加密！"));
-      return;
+      setUnlockError(t("主密码长度至少需要 8 位"));
+      return false;
     }
 
     setIsDeriving(true);
     setUnlockError("");
 
     try {
-      setDerivationProgress(t("🔑 正在初始化零知识本地加密协议..."));
+      setDerivationProgress(t("🔐 正在初始化加密环境…"));
       await delay(100);
 
-      setDerivationProgress(t("⚙️ 正在生成用户专属高熵 Salt 物理字节..."));
+      setDerivationProgress(t("⚙️ 正在生成安全随机数…"));
       await delay(100);
 
       setDerivationProgress(selectedKdf === "argon2id"
-        ? t("🧠 正在分配 64MB 锁页物理内存, 准备进行 Argon2id 迭代推导...")
-        : t("⚙️ 正在执行 PBKDF2-HMAC-SHA256 推导 (100,000次物理循环迭代)..."));
+        ? t("🔐 正在创建保险箱（Argon2id，请稍候）…")
+        : t("🔐 正在创建保险箱（PBKDF2，请稍候）…"));
       const { salt, masterKey: key } = await createVaultFile(password, EMPTY_VAULT, selectedKdf);
 
-      setDerivationProgress(t("🛡️ 正在采用 AES-256-GCM 进行对称对齐..."));
+      setDerivationProgress(t("🛡️ 正在加密数据…"));
       await delay(100);
 
-      setDerivationProgress(t("🔒 正在通过 Windows VirtualLock / macOS mlock 锁定密钥内存页..."));
+      setDerivationProgress(t("🔒 正在保护内存中的密钥…"));
       await delay(100);
 
-      setDerivationProgress(t("✨ 本地保险箱初始化成功！已派生安全会话物理密钥。"));
+      setDerivationProgress(t("✅ 保险箱创建成功！"));
       await delay(100);
 
       setMasterKey(key);
@@ -158,9 +159,10 @@ export function useVault(): UseVaultReturn {
       setIsLocked(false);
       setIsFirstTime(false);
       setDerivationProgress("");
+      return true;
     } catch (err) {
       console.error("创建保险箱失败:", err);
-      setUnlockError(t("❌ 创建保险箱失败，请重试"));
+      setUnlockError(t("创建保险箱失败，请重试"));
       setIsDeriving(false);
       throw err;
     }
@@ -169,38 +171,39 @@ export function useVault(): UseVaultReturn {
   /** 解锁保险箱 — PBKDF2 派生 + AES-256-GCM 解密 */
   const unlock = useCallback(async (password: string) => {
     if (!password.trim()) {
-      setUnlockError(t("❌ 主密码不能为空！"));
-      return;
+      setUnlockError(t("主密码不能为空！"));
+      return false;
     }
 
     setIsDeriving(true);
     setUnlockError("");
 
     try {
-      setDerivationProgress(t("🔓 正在读取本地加密 SQLite 扇区..."));
+      setDerivationProgress(t("🔓 正在读取本地保险箱…"));
       await delay(100);
 
       setDerivationProgress(selectedKdf === "argon2id"
-        ? t("🧠 正在载入 Argon2id (m=64MB, t=4, p=4) 高阻断抗暴力破解模块...")
-        : t("⚙️ 正在拉伸 Master Key (PBKDF2-SHA256, 100,000次迭代)..."));
+        ? t("🔐 正在验证主密码（Argon2id，请稍候）…")
+        : t("🔐 正在验证主密码（PBKDF2，请稍候）…"));
       const { masterKey: key, data } = await unlockVaultFile(password, vaultSalt, storedCiphertext, selectedKdf);
 
-      setDerivationProgress(t("🔑 已派生 256-bit AES 对称加解密密钥..."));
+      setDerivationProgress(t("🔑 主密码正确"));
       await delay(100);
 
-      setDerivationProgress(t("⚡ 内存零知识解密成功，正在导入安全区..."));
+      setDerivationProgress(t("📂 正在加载保险箱数据…"));
       await delay(100);
 
       setMasterKey(key);
-      setVaultItems(data.items || []);
+      setVaultItems((data.items || []).map((i) => ({ ...i, folder: normalizeFolderName(i.folder) })));
       setFolders(data.folders || []);
       setAutoLockTimeout(data.autoLockTimeout ?? 15);
       setIsDeriving(false);
       setIsLocked(false);
       setDerivationProgress("");
+      return true;
     } catch (err) {
       console.error("解锁失败:", err);
-      setUnlockError(t("❌ 主密码错误或保险箱数据损坏，无法解锁！"));
+      setUnlockError(t("主密码错误或保险箱数据损坏，无法解锁！"));
       setIsDeriving(false);
       throw err;
     }
@@ -219,7 +222,7 @@ export function useVault(): UseVaultReturn {
 
   /** 强制重置 — 清除加密文件并重置所有状态 */
   const forceResetVault = useCallback(async () => {
-    try { await clearVault(); } catch (err) { console.error("清除保险箱文件失败:", err); }
+    await clearVault();
     setVaultItems([]);
     setFolders([]);
     setMasterKey(null);
@@ -296,7 +299,7 @@ export function useVault(): UseVaultReturn {
 
     let payload: any = data;
     if (data.isEncrypted && data.encryptedPayload && data.salt) {
-      if (!masterKey) throw new Error(t("保险箱未解锁，无法解密导入文件"));
+      if (!masterKey) throw new Error(t("保险箱未解锁，无法解锁导入文件"));
       const decrypted = await decryptVault(data.encryptedPayload, masterKey);
 
       // 验证 SHA-256 完整性校验

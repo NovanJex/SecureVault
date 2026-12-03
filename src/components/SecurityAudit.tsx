@@ -6,6 +6,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { t, tf } from "../i18n";
 import { KNOWN_COMPROMISED } from "../hooks/useSecurityAudit";
+import type { ToastType } from "../App";
 
 export interface SecurityAuditProps {
   isAuditScanning: boolean;
@@ -35,7 +36,7 @@ export interface SecurityAuditProps {
   onFixItem: (id: string) => void;
   onToggleIgnore: (id: string) => void;
   onCopyPassword: (text: string) => void;
-  showToast: (msg: string) => void;
+  showToast: (msg: string, type?: ToastType) => void;
 }
 
 /** 评分计算 */
@@ -85,10 +86,10 @@ export const SecurityAudit: React.FC<SecurityAuditProps> = ({
       });
       if (!filePath) return;
       await invoke('write_export_file', { path: filePath, content: csv });
-      showToast(t("✅ 安全报告已导出"));
+      showToast(t("安全报告已导出"));
     } catch (e) {
       console.error("导出安全报告失败:", e);
-      showToast(t("❌ 导出安全报告失败"));
+      showToast(t("导出安全报告失败"), "error");
     }
   };
 
@@ -100,7 +101,7 @@ export const SecurityAudit: React.FC<SecurityAuditProps> = ({
           <ShieldAlert className="w-5 h-5 text-rose-600 animate-pulse shrink-0" />
           <div>
             <h3 className="text-xs font-bold text-slate-800 leading-tight">{t("保险箱本地多维安全审计智库")}</h3>
-            <p className="text-[10px] text-slate-400 mt-0.5">{t("依据零知识协议进行本地哈希指纹对齐与热力学熵值解算")}</p>
+            <p className="text-[10px] text-slate-400 mt-0.5">{t("在本地分析密码强度、复用与泄露风险")}</p>
           </div>
         </div>
         <div className="flex items-center space-x-2 shrink-0 self-start md:self-auto">
@@ -129,13 +130,13 @@ export const SecurityAudit: React.FC<SecurityAuditProps> = ({
               </div>
               <h3 className="text-sm font-bold text-slate-800 mb-1.5">{t("准备执行全库深度密码防泄漏审计")}</h3>
               <p className="text-xs text-slate-500 max-w-md mx-auto mb-6 leading-relaxed">
-                {t("通过分析密码特征库、熵值解算、以及哈希前缀的本地 K-Anonymity 安全数据库进行多级审计。")}
+                {t("通过密码强度分析、复用检测与已知泄露密码比对，进行多维度本地审计。")}
               </p>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-left mb-8 max-w-lg mx-auto">
                 {[
-                  { title: t("1. 弱密码检测"), desc: t("计算 Shannon 物理熵，精准拦截低熵值破译凭证。") },
-                  { title: t("2. 密码复用碰撞"), desc: t("检索本地数据库对齐指纹，筛查一密多用等撞库风险条目。") },
-                  { title: t("3. 已泄漏特征碰撞"), desc: t("多重对齐公共泄露数据库，精准定位高危泄露账户凭证。") },
+                  { title: t("1. 弱密码检测"), desc: t("检测过于简单的密码。") },
+                  { title: t("2. 密码复用碰撞"), desc: t("找出在多个网站重复使用的密码。") },
+                  { title: t("3. 已泄漏特征碰撞"), desc: t("比对已知泄露密码，找出高风险账号。") },
                 ].map(c => (
                   <div key={c.title} className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
                     <span className="text-xs font-bold text-slate-700 block mb-1">{c.title}</span>
@@ -157,7 +158,7 @@ export const SecurityAudit: React.FC<SecurityAuditProps> = ({
                 </div>
               </div>
               <h3 className="text-sm font-bold text-slate-800 mb-1.5">{t("正在执行本地安全审计...")}</h3>
-              <p className="text-xs text-slate-400">{t("基于密码强度、复用检测和熵值分析进行诊断")}</p>
+              <p className="text-xs text-slate-400">{t("基于密码强度、复用与泄露检测进行诊断")}</p>
             </div>
           ) : (
             <>
@@ -178,7 +179,7 @@ export const SecurityAudit: React.FC<SecurityAuditProps> = ({
                     </div>
                   </div>
                   <p className={`text-xs font-bold mt-3 ${score >= 80 ? "text-emerald-600" : score >= 55 ? "text-amber-600" : "text-rose-600"}`}>
-                    {score >= 80 ? t("密文健康度：极为安全") : score >= 55 ? t("密文健康度：存在隐患") : t("密文健康度：极其危险")}
+                    {score >= 80 ? t("安全状况：良好") : score >= 55 ? t("安全状况：需改进") : t("安全状况：危险")}
                   </p>
                 </div>
                 <div className="md:col-span-2 space-y-4">
@@ -190,7 +191,7 @@ export const SecurityAudit: React.FC<SecurityAuditProps> = ({
                     <StatBox label={t("到期/过期条目")} value={tf.auditCount(expiredCount)} color={expiredCount > 0 ? "amber" : undefined} />
                     <StatBox label={t("超过一年未更新")} value={tf.auditCount(oldCount)} color={oldCount > 0 ? "amber" : undefined} />
                   </div>
-                  <p className="text-[10px] text-slate-500 leading-relaxed">{t("※ 本报告根据本地沙盒密码交叉解算，无任何数据上传。")}</p>
+                  <p className="text-[10px] text-slate-500 leading-relaxed">{t("※ 本报告完全在本地生成，不上传任何数据。")}</p>
                 </div>
               </div>
 
@@ -214,7 +215,7 @@ export const SecurityAudit: React.FC<SecurityAuditProps> = ({
                       <AlertRow key={i.id} item={i} tag={tf.reuseTimes(passMap[i.password!])} tagColor="amber"
                         detail={tf.reuseDetail(passMap[i.password!] - 1)}
                         extraLine={<span className="text-[10px] text-rose-500 font-medium flex items-center gap-1">{t("⚠️ 重合条目: ")}<span className="bg-rose-50 text-rose-600 px-1.5 py-0.5 rounded border border-rose-100/80 font-bold text-[10px] truncate max-w-xs">{dupes}</span></span>}
-                        btnLabel={t("派生独立密钥")} onAction={() => onFixItem(i.id)} />
+                        btnLabel={t("生成新密码")} onAction={() => onFixItem(i.id)} />
                     );
                   })}
                 </AlertSection>

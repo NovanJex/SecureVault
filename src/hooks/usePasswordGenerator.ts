@@ -44,7 +44,12 @@ export function usePasswordGenerator(): UsePasswordGeneratorReturn {
   const [passphraseCapitalize, setPassphraseCapitalize] = useState(true);
   const [passphraseAddNumber, setPassphraseAddNumber] = useState(true);
   const [generatedPass, setGeneratedPass] = useState("");
-  const [generatorHistory, setGeneratorHistory] = useState<string[]>([]);
+  // 按模式隔离的生成历史：随机密码 / 助记词短语互不影响
+  const [histories, setHistories] = useState<Record<"random" | "passphrase", string[]>>({
+    random: [],
+    passphrase: [],
+  });
+  const generatorHistory = histories[genType];
 
   /** 熵值计算：随机密码模式 */
   const calculateEntropy = useCallback((length: number, config: PasswordConfig) => {
@@ -100,17 +105,20 @@ export function usePasswordGenerator(): UsePasswordGeneratorReturn {
     setGeneratedPass(password);
   }, [genType, genConfig, passphraseWords, passphraseSeparator, passphraseCapitalize, passphraseAddNumber]);
 
-  /** 保存当前生成的密码到历史缓存 */
+  /** 保存当前生成的密码到「当前模式」的历史缓存（上限 20 条，重复不追加） */
   const saveGeneratedToHistory = useCallback(() => {
-    if (generatedPass && !generatorHistory.includes(generatedPass)) {
-      setGeneratorHistory(prev => [generatedPass, ...prev.slice(0, 19)]);
-    }
-  }, [generatedPass, generatorHistory]);
+    if (!generatedPass) return;
+    setHistories(prev => {
+      const list = prev[genType];
+      if (list.includes(generatedPass)) return prev;
+      return { ...prev, [genType]: [generatedPass, ...list.slice(0, 19)] };
+    });
+  }, [generatedPass, genType]);
 
-  /** 清空生成历史 */
+  /** 清空「当前模式」的生成历史，不影响另一模式 */
   const clearGeneratorHistory = useCallback(() => {
-    setGeneratorHistory([]);
-  }, []);
+    setHistories(prev => ({ ...prev, [genType]: [] }));
+  }, [genType]);
 
   // 参数变更时自动重新生成
   useEffect(() => {

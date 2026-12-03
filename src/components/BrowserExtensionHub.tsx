@@ -26,6 +26,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { VaultItem } from "../types";
 import { generateExtensionZip } from "../utils/extensionGenerator";
 import { t, tf } from "../i18n";
+import type { ToastType } from "../App";
 
 interface BrowserExtensionHubProps {
   vaultItems: VaultItem[];
@@ -33,7 +34,7 @@ interface BrowserExtensionHubProps {
   getEncryptedPayload: () => Promise<string | null>;
   /** 当前选择的密钥派生算法 */
   selectedKdf: "argon2id" | "pbkdf2";
-  showToast: (msg: string) => void;
+  showToast: (msg: string, type?: ToastType) => void;
 }
 
 export const BrowserExtensionHub: React.FC<BrowserExtensionHubProps> = ({
@@ -85,10 +86,10 @@ export const BrowserExtensionHub: React.FC<BrowserExtensionHubProps> = ({
       if (!filePath) { setIsGeneratingZip(false); return; }
 
       await invoke('write_binary_file', { path: filePath, dataB64: base64 });
-      showToast(t("📦 已成功生成并打包下载 Manifest V3 扩展 ZIP 包！"));
+      showToast(t("扩展包已生成并下载！"));
     } catch (err) {
       console.error("生成扩展失败:", err);
-      showToast(t("❌ 生成扩展压缩包失败，请重试！"));
+      showToast(t("生成扩展压缩包失败，请重试！"), "error");
     } finally {
       setIsGeneratingZip(false);
     }
@@ -99,15 +100,15 @@ export const BrowserExtensionHub: React.FC<BrowserExtensionHubProps> = ({
     try {
       const payload = await getEncryptedPayload();
       if (!payload) {
-        showToast(t("⚠️ 保险箱未解锁，无法获取加密同步数据"));
+        showToast(t("保险箱未解锁，无法获取同步数据"), "warning");
         return;
       }
       await writeText(payload);
       setCopiedSyncText(true);
-      showToast(t("📋 已复制扩展同步数据密文，可在扩展中粘贴一键同步！"));
+      showToast(t("已复制扩展同步数据，可在扩展中粘贴一键同步！"));
       setTimeout(() => setCopiedSyncText(false), 2000);
     } catch {
-      showToast(t("⚠️ 剪贴板访问失败"));
+      showToast(t("剪贴板访问失败"), "warning");
     }
   };
 
@@ -136,7 +137,7 @@ export const BrowserExtensionHub: React.FC<BrowserExtensionHubProps> = ({
           <div className="space-y-1 max-w-2xl">
             <div className="inline-flex items-center space-x-2 bg-indigo-500/20 border border-indigo-400/30 rounded-full px-2.5 py-0.5 text-[10px] font-mono text-indigo-300">
               <Sparkles className="w-3 h-3 text-indigo-400 animate-pulse" />
-              <span>{t("Manifest V3 零知识无痕自动填充架构")}</span>
+              <span>{t("浏览器扩展 · 自动填充")}</span>
             </div>
 
             <h1 className="text-base md:text-lg font-bold tracking-tight text-white font-sans">
@@ -144,7 +145,7 @@ export const BrowserExtensionHub: React.FC<BrowserExtensionHubProps> = ({
             </h1>
 
             <p className="text-[11px] text-slate-300 leading-relaxed font-sans">
-              {t("打包生成的扩展内嵌桌面端加密备份数据，无需打开 Web 主应用。安装后输入主密码，通过轻量级扩展即可离线解锁、一键填充凭证。支持 Argon2id / PBKDF2 双 KDF 本地零知识解密，解锁一次即可在整个浏览器会话中免输入（关闭浏览器自动清除），数据绝不联网、绝不上传。")}
+              {t("扩展内置桌面端导出的加密备份。安装后输入主密码即可离线解锁并一键填充凭证，解锁一次在浏览器会话内免输入（关闭浏览器自动清除），数据绝不联网、绝不上传。")}
             </p>
 
           </div>
@@ -174,7 +175,7 @@ export const BrowserExtensionHub: React.FC<BrowserExtensionHubProps> = ({
               className="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center justify-center space-x-2"
             >
               {copiedSyncText ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-slate-400" />}
-              <span>{copiedSyncText ? t("密文已复制") : t("复制扩展同步密文")}</span>
+              <span>{copiedSyncText ? t("数据已复制") : t("复制扩展同步数据")}</span>
             </button>
           </div>
         </div>
@@ -243,20 +244,20 @@ export const BrowserExtensionHub: React.FC<BrowserExtensionHubProps> = ({
                       <Lock className="w-5 h-5 animate-pulse" />
                     </div>
                     <div>
-                      <h4 className="text-xs font-bold text-slate-800">{t("解密 SecureVault 保险箱")}</h4>
-                      <p className="text-[10px] text-slate-400 mt-0.5">{t("本地派生解密凭证数据")}</p>
+                      <h4 className="text-xs font-bold text-slate-800">{t("解锁 SecureVault 保险箱")}</h4>
+                      <p className="text-[10px] text-slate-400 mt-0.5">{t("在本机解密凭证数据")}</p>
                     </div>
                     <div className="space-y-1.5 pt-1">
                       <input
                         type="password"
                         value={simMasterPass}
                         onChange={(e) => setSimMasterPass(e.target.value)}
-                        placeholder={t("输入主解密密码...")}
+                        placeholder={t("输入主密码...")}
                         className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 placeholder-slate-400 outline-none focus:border-indigo-500 focus:bg-white"
                       />
                       <button
                         onClick={() => {
-                          if (!simMasterPass) { showToast(t("⚠️ 请输入模拟密码！")); return; }
+                          if (!simMasterPass) { showToast(t("请输入模拟密码！"), "warning"); return; }
                           setSimUnlocked(true);
                         }}
                         className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-1.5 rounded-lg text-xs transition-colors cursor-pointer shadow-sm"
@@ -299,7 +300,7 @@ export const BrowserExtensionHub: React.FC<BrowserExtensionHubProps> = ({
                                 <button
                                   onClick={() => {
                                     writeText(item.password || "").then(() =>
-                                      showToast(t("🔑 模拟复制密码成功！"))
+                                      showToast(t("模拟复制密码成功！"))
                                     ).catch(() => {});
                                   }}
                                   className="bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold py-1 px-2 rounded transition-colors cursor-pointer shadow-sm"
@@ -374,15 +375,15 @@ export const BrowserExtensionHub: React.FC<BrowserExtensionHubProps> = ({
           <div className="space-y-1.5 flex-1 flex flex-col">
             <h3 className="text-xs md:text-sm font-bold text-slate-800 flex items-center space-x-2 border-b border-slate-100 pb-1.5">
               <ShieldCheck className="w-4 h-4 text-indigo-600" />
-              <span>{t("Manifest V3 架构四大核心优势")}</span>
+              <span>{t("扩展的四大优势")}</span>
             </h3>
 
             <div className="grid grid-cols-1 gap-1.5 flex-1 pt-0.5">
               {[
-                { title: t("零知识本地派生"), desc: t("主密码仅在扩展内存参与 PBKDF2 解密 + AES-GCM，数据不上报任何服务器。"), icon: KeyRound, color: "text-indigo-600 bg-indigo-50 border-indigo-100" },
+                { title: t("本地解密"), desc: t("主密码仅在本机内存中用于解密，数据不上报任何服务器。"), icon: KeyRound, color: "text-indigo-600 bg-indigo-50 border-indigo-100" },
                 { title: t("智能域名精准匹配"), desc: t("自动获取当前标签页主域名，优先呈现该站点的关联凭证。"), icon: Globe, color: "text-blue-600 bg-blue-50 border-blue-100" },
-                { title: t("防窃听无痕填充"), desc: t("通过 Content Script 沙箱隔离注入，有效隔离恶意页面 DOM 侦听。"), icon: Zap, color: "text-emerald-600 bg-emerald-50 border-emerald-100" },
-                { title: t("会话级免输入解锁"), desc: t("解锁一次，浏览器会话内填充无需再输主密码；关闭浏览器自动清除内存密钥。"), icon: Lock, color: "text-purple-600 bg-purple-50 border-purple-100" }
+                { title: t("防窃听无痕填充"), desc: t("通过隔离脚本注入，有效防止恶意页面窃听。"), icon: Zap, color: "text-emerald-600 bg-emerald-50 border-emerald-100" },
+                { title: t("会话级免输入解锁"), desc: t("解锁一次，浏览器会话内无需再输主密码；关闭浏览器自动清除。"), icon: Lock, color: "text-purple-600 bg-purple-50 border-purple-100" }
               ].map((feat, idx) => {
                 const IconComp = feat.icon;
                 return (

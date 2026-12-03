@@ -5,7 +5,7 @@
 <h1 align="center">SecureVault</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.8.0-blue.svg" alt="version" />
+  <img src="https://img.shields.io/badge/version-1.8.1-blue.svg" alt="version" />
   <img src="https://img.shields.io/badge/Tauri-v2-FFC131?logo=tauri" alt="Tauri" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React" />
   <img src="https://img.shields.io/badge/Rust-🦀-orange?logo=rust" alt="Rust" />
@@ -23,6 +23,8 @@
 
 <p align="center">
   📖 <a href="README.md">中文文档</a>
+  &nbsp;·&nbsp;
+  📱 <a href="https://github.com/NovanJex/SecureVault-Mobile">Mobile Repository</a>
 </p>
 
 ---
@@ -44,6 +46,14 @@ Get the latest version from [Releases](https://github.com/NovanJex/SecureVault/r
 > 🐧 **Linux tip**: Older distros (Ubuntu 20.04-): `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev`. Newer distros (Ubuntu 24.04+) missing libfuse2: run `./SecureVault-X.X.X-x86_64.AppImage --appimage-extract-and-run`.
 >
 > 🟢 **Portable**: Extract the ZIP, open the `SecureVault` folder, and run `SecureVault_X.X.X_Windows.exe` directly — no installation required.
+
+---
+
+## 🔄 Sync with Mobile
+
+The mobile app is now available for HarmonyOS NEXT / Android / iOS: [download from Mobile Releases](https://github.com/NovanJex/SecureVault-Mobile/releases).
+
+Both apps share the same data format: enter the **same HTTPS WebDAV URL and the same master password** on phone and desktop for two-way encrypted sync, or move data offline via encrypted `.json` backups / KeePass `.kdbx` files.
 
 ---
 
@@ -235,6 +245,7 @@ Output: `src-tauri/target/release/bundle/nsis/` (Windows NSIS installer).
 
 | Version | Date | Notes |
 | --- | --- | --- |
+| `v1.8.1` | 2026-12-03 | Redesigned settings center and About dialog, WebDAV UX improvements, new create/unlock/splash screens, per-mode generator history, Steam Guard codes, KeePass field fidelity |
 | `v1.8.0` | 2026-11-11 | WebDAV in-app sync, local auto backups, password aging; removed custom data directory (replaced by WebDAV sync) |
 | `v1.7.1` | 2026-11-04 | In-app update dialog, startup update check with NEW badge, up-to-date dialog, leaner release assets, README screenshots |
 | `v1.7.0` | 2026-10-31 | Custom data directory, in-app updates, multilingual extension template, bilingual release notes, localized backend errors |
