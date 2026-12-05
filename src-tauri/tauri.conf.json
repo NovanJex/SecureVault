@@ -1,6 +1,6 @@
 {
   "productName": "SecureVault",
-  "version": "1.8.4",
+  "version": "1.8.5",
   "identifier": "com.securevault.desktop",
   "mainBinaryName": "SecureVault",
   "build": {

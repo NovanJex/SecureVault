@@ -572,6 +572,9 @@ export default function App() {
     setFolderError("");
     setDeleteConfirm(null);
     setClearHistoryConfirm(false);
+    setAboutOpen(false);
+    setUpToDateModalOpen(false);
+    setUpdateModalOpen(false);
     webdav.dismissConflict();
     clearGeneratorHistory();
 
@@ -3093,12 +3096,14 @@ export default function App() {
         />
       )}
 
-      {/* About modal */}
-      <AboutModal
-        open={aboutOpen}
-        onClose={() => setAboutOpen(false)}
-        version={appVersion}
-      />
+      {/* About modal（锁定后强制隐藏，避免遮挡解锁页） */}
+      {!isLocked && (
+        <AboutModal
+          open={aboutOpen}
+          onClose={() => setAboutOpen(false)}
+          version={appVersion}
+        />
+      )}
 
       {/* Clear generator history confirmation */}
       {!isLocked && clearHistoryConfirm && (
@@ -3168,25 +3173,29 @@ export default function App() {
       )}
 
       {/* Up-to-date result modal */}
-      <UpToDateModal
-        open={upToDateModalOpen}
-        currentVersion={appVersion}
-        onClose={() => setUpToDateModalOpen(false)}
-      />
+      {!isLocked && (
+        <UpToDateModal
+          open={upToDateModalOpen}
+          currentVersion={appVersion}
+          onClose={() => setUpToDateModalOpen(false)}
+        />
+      )}
 
       {/* In-app update modal (Clash Verge style) */}
-      <UpdateModal
-        open={updateModalOpen && !!updaterAvailable}
-        version={updaterAvailable?.version || ""}
-        currentVersion={appVersion}
-        notes={updaterAvailable?.body || ""}
-        phase={updatePhase}
-        progress={updateProgress}
-        error={updateError}
-        onClose={() => setUpdateModalOpen(false)}
-        onInstall={handleInstallUpdate}
-        onOpenRelease={() => shellOpen(`https://github.com/NovanJex/SecureVault/releases/tag/v${updaterAvailable?.version || ""}`)}
-      />
+      {!isLocked && (
+        <UpdateModal
+          open={updateModalOpen && !!updaterAvailable}
+          version={updaterAvailable?.version || ""}
+          currentVersion={appVersion}
+          notes={updaterAvailable?.body || ""}
+          phase={updatePhase}
+          progress={updateProgress}
+          error={updateError}
+          onClose={() => setUpdateModalOpen(false)}
+          onInstall={handleInstallUpdate}
+          onOpenRelease={() => shellOpen(`https://github.com/NovanJex/SecureVault/releases/tag/v${updaterAvailable?.version || ""}`)}
+        />
+      )}
     </div>
   );
 }

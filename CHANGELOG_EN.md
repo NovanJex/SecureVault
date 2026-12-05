@@ -4,6 +4,16 @@ English release notes. Only versions with English notes are listed here (startin
 
 ---
 
+## v1.8.5 (2026-12-05)
+
+### 🔧 Fixed
+
+**Auto-lock overlay cleanup**
+- Fixed the About dialog still covering the unlock screen after an inactivity auto-lock
+- Locking now resets the About, up-to-date and in-app update dialogs, and all three are only rendered while the vault is unlocked, so no overlay can remain on the unlock screen
+
+---
+
 ## v1.8.4 (2026-12-05)
 
 ### ✨ Improved

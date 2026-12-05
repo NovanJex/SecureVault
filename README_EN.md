@@ -5,7 +5,7 @@
 <h1 align="center">SecureVault</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.8.4-blue.svg" alt="version" />
+  <img src="https://img.shields.io/badge/version-1.8.5-blue.svg" alt="version" />
   <img src="https://img.shields.io/badge/Tauri-v2-FFC131?logo=tauri" alt="Tauri" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React" />
   <img src="https://img.shields.io/badge/Rust-🦀-orange?logo=rust" alt="Rust" />
@@ -245,6 +245,7 @@ Output: `src-tauri/target/release/bundle/nsis/` (Windows NSIS installer).
 
 | Version | Date | Notes |
 | --- | --- | --- |
+| `v1.8.5` | 2026-12-05 | Fixed About and other overlays remaining on the unlock screen after an auto-lock |
 | `v1.8.4` | 2026-12-05 | Escape navigation and input styling, splash icon alignment, docs/privacy wording fixes, dependency security updates |
 | `v1.8.3` | 2026-12-03 | Startup update check no longer throttled to 24 hours; reopen the app after a release to see it |
 | `v1.8.2` | 2026-12-03 | Security hardening and data-integrity fixes, import compatibility, background-thread and UX improvements; completed package metadata |

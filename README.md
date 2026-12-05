@@ -5,7 +5,7 @@
 <h1 align="center">SecureVault</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.8.4-blue.svg" alt="version" />
+  <img src="https://img.shields.io/badge/version-1.8.5-blue.svg" alt="version" />
   <img src="https://img.shields.io/badge/Tauri-v2-FFC131?logo=tauri" alt="Tauri" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React" />
   <img src="https://img.shields.io/badge/Rust-🦀-orange?logo=rust" alt="Rust" />
@@ -245,6 +245,7 @@ npm run tauri build
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
+| `v1.8.5` | 2026-12-05 | 修复自动锁定后「关于」等弹窗残留在解锁页的问题 |
 | `v1.8.4` | 2026-12-05 | Esc 逐级返回与输入框视觉优化、启动页图标对齐、文档与隐私说明修正、依赖安全更新 |
 | `v1.8.3` | 2026-12-03 | 启动更新检查不再受 24 小时节流限制，发布新版本后重新打开应用即可发现更新 |
 | `v1.8.2` | 2026-12-03 | 安全加固与数据完整性修复、导入兼容性完善、后台线程与交互优化；安装包元数据补全 |
