@@ -498,8 +498,8 @@ const EN: Record<string, string> = {
   "确认修改": "Confirm Change",
 
   // ============ 底部状态栏 ============
-  "100% 本地离线运行": "100% local and offline",
-  "所有数据使用高强度加密存储，完全离线运行。": "All data is strongly encrypted and runs fully offline.",
+  "100% 本地加密存储": "100% local encrypted storage",
+  "所有数据使用高强度加密存储，仅在同步或检查更新时联网。": "All data is strongly encrypted; the app connects only for sync or update checks.",
   "加密状态：": "Encryption: ",
   "密码保护强度：": "Password protection: ",
   "已加密（AES-256-GCM）": "Encrypted (AES-256-GCM)",
@@ -877,8 +877,8 @@ const EN: Record<string, string> = {
   "所有账号、密码、银行卡与安全备注都只加密保存在当前设备中，我们不会上传或备份你的任何内容。":
     "All accounts, passwords, cards and secure notes are encrypted and stored only on this device; we never upload or back up any of your content.",
   "联网行为完全透明": "Network activity is fully transparent",
-  "软件默认纯离线运行，仅在你主动开启网盘同步或点击检查更新时才会联网，且不附带任何个人隐私数据。":
-    "The app is fully offline by default; it connects only when you enable cloud sync or click Check for Updates, and never sends personal data.",
+  "软件默认本地运行，仅在开启网盘同步或应用启动检查更新时联网，且不附带任何个人隐私数据。":
+    "The app runs locally by default; it connects only when you enable cloud sync or when it checks for updates at startup, and never sends personal data.",
   "同步网盘由你掌控": "You control the sync drive",
   "多设备同步使用你自己选择的网盘或 NAS，上传到云端的都是加密后的文件，网盘无法查看里面的密码。":
     "Multi-device sync uses a cloud drive or NAS of your choice; only encrypted files are uploaded, so the provider cannot see your passwords.",

@@ -1,7 +1,7 @@
 // SplashScreen — 启动 Splash 屏幕，带进度条过渡动画
 
 import React from "react";
-import { LockKeyhole } from "lucide-react";
+import { Lock } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { t, isZh } from "../i18n";
 
@@ -39,9 +39,9 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible, loadingStep
 
             {/* Spinning ring + lock icon */}
             <div className="relative w-20 h-20 flex items-center justify-center mb-6">
-              <div className="absolute w-20 h-20 rounded-full border-2 border-indigo-500/10 border-t-indigo-600 animate-spin" />
-              <div className="w-16 h-16 bg-indigo-50 rounded-2xl flex items-center justify-center border border-indigo-100 shadow-inner">
-                <LockKeyhole className="w-7 h-7 text-indigo-600 animate-pulse" />
+              <div className="absolute w-20 h-20 rounded-full border-2 border-blue-500/10 border-t-blue-600 animate-spin" />
+              <div className="bg-blue-50 p-4 rounded-full flex items-center justify-center border border-blue-100 shadow-inner">
+                <Lock className="w-8 h-8 text-blue-600 animate-pulse" />
               </div>
             </div>
 

@@ -3479,7 +3479,7 @@ dependencies = [
 
 [[package]]
 name = "secure-vault-desktop"
-version = "1.8.3"
+version = "1.8.4"
 dependencies = [
  "aes-gcm",
  "argon2",

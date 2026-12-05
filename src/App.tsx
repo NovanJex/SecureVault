@@ -1297,14 +1297,20 @@ export default function App() {
   // 审计诊断：使用 useSecurityAudit 计算的 auditResult
   const { totalCount, weakCount, reusedCount, compromisedCount, ignoredCount, passMap } = auditResult;
 
-  // 内联弹窗统一支持 Escape 键关闭（在导出/导入处理中禁止打断）
+  // 统一 Escape 键逐级返回：优先关闭内联弹窗，其次关闭下拉/编辑表单，最后退出凭证详情页
   useEffect(() => {
-    const anyInlineOpen = !isLocked && (
-      showFolderModal || showKdbxImportModal || showKdbxExportModal || clearHistoryConfirm || webdav.conflict
-    );
-    if (!anyInlineOpen) return;
+    if (isLocked) return;
+    const anyExternalModalOpen =
+      showImportPasswordModal || (showBrowserImport && !!browserImportResult) ||
+      !!deleteConfirm || aboutOpen || upToDateModalOpen || (updateModalOpen && !!updaterAvailable);
+    const anyInlineOpen =
+      showFolderModal || showKdbxImportModal || showKdbxExportModal || clearHistoryConfirm || !!webdav.conflict;
+    const anyNavigableView =
+      isFormFolderDropdownOpen || isCreating || isEditing || selectedItemId !== null;
+    if (!anyInlineOpen && (!anyNavigableView || anyExternalModalOpen)) return;
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.isComposing) return;
       if (webdav.conflict) {
         webdav.dismissConflict();
       } else if (clearHistoryConfirm) {
@@ -1321,11 +1327,27 @@ export default function App() {
         setKdbxImportError("");
       } else if (showFolderModal) {
         setShowFolderModal(false);
+      } else if (!anyExternalModalOpen) {
+        if (isFormFolderDropdownOpen) {
+          setIsFormFolderDropdownOpen(false);
+        } else if (isCreating || isEditing) {
+          setIsCreating(false);
+          setIsEditing(false);
+        } else if (selectedItemId !== null) {
+          setSelectedItemId(null);
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isLocked, showFolderModal, showKdbxImportModal, showKdbxExportModal, clearHistoryConfirm, webdav, isKdbxImporting, isKdbxExporting]);
+  }, [
+    isLocked,
+    showFolderModal, showKdbxImportModal, showKdbxExportModal, clearHistoryConfirm, webdav,
+    isKdbxImporting, isKdbxExporting,
+    showImportPasswordModal, showBrowserImport, browserImportResult, deleteConfirm,
+    aboutOpen, upToDateModalOpen, updateModalOpen, updaterAvailable,
+    isFormFolderDropdownOpen, isCreating, isEditing, selectedItemId,
+  ]);
 
   const selectedItem = vaultItems.find(item => item.id === selectedItemId) || null;
 
@@ -1643,11 +1665,12 @@ export default function App() {
                                           onKeyDown={(e) => {
                                             if (e.key === "Enter") {
                                               handleRenameFolder(f.id, f.name, editingFolderName);
-                                            } else if (e.key === "Escape") {
-                                              setEditingFolderId(null);
-                                            }
-                                          }}
-                                          className="flex-1 min-w-0 bg-white border border-indigo-400 rounded px-1.5 py-0.5 text-xs outline-none text-slate-800 font-semibold"
+                                              } else if (e.key === "Escape") {
+                                                e.stopPropagation();
+                                                setEditingFolderId(null);
+                                              }
+                                            }}
+                                            className="flex-1 min-w-0 bg-white border border-indigo-400 rounded px-1.5 py-0.5 text-xs outline-none text-slate-800"
                                         />
                                         <button
                                           onClick={() => handleRenameFolder(f.id, f.name, editingFolderName)}
@@ -1800,7 +1823,7 @@ export default function App() {
                               placeholder={t("搜索标题、账号、网址或分类...")}
                               value={searchQuery}
                               onChange={(e) => setSearchQuery(e.target.value)}
-                              className="w-full bg-white pl-10 pr-12 py-3 text-xs rounded-xl border border-slate-200/80 shadow-sm outline-none focus:border-blue-500 text-slate-800 font-semibold transition-all focus:shadow-md"
+                              className="w-full bg-white pl-10 pr-12 py-3 text-xs rounded-xl border border-slate-200/80 shadow-sm outline-none focus:border-blue-500 text-slate-800 transition-all focus:shadow-md"
                             />
                             {searchQuery && (
                               <button
@@ -2779,14 +2802,14 @@ export default function App() {
 
                     </div> {/* Closes panels container */}
 
-                    {/* BOTTOM HORIZONTAL STATUS BAR: 100% 纯本地离线安全沙箱 */}
+                    {/* BOTTOM HORIZONTAL STATUS BAR: 本地加密安全状态栏 */}
                     <div className="bg-slate-50 px-5 py-2 shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-3 text-[10px] text-slate-500 font-sans">
                       <div className="flex items-center space-x-2">
                         <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0"></div>
                         <p className="leading-none truncate">
-                          <span className="font-bold text-slate-700">{t("100% 本地离线运行")}</span>
+                          <span className="font-bold text-slate-700">{t("100% 本地加密存储")}</span>
                           <span className="text-slate-300 mx-2">|</span>
-                          <span className="text-slate-500">{t("所有数据使用高强度加密存储，完全离线运行。")}</span>
+                          <span className="text-slate-500">{t("所有数据使用高强度加密存储，仅在同步或检查更新时联网。")}</span>
                         </p>
                       </div>
                       
@@ -2827,7 +2850,7 @@ export default function App() {
                     setNewFolderName(e.target.value);
                     if (folderError) setFolderError("");
                   }}
-                  className="w-full bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white rounded-lg px-3 py-2 text-xs outline-none text-slate-800 font-semibold transition-all"
+                  className="w-full bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white rounded-lg px-3 py-2 text-xs outline-none text-slate-800 transition-all"
                 />
               </div>
 
@@ -2886,7 +2909,7 @@ export default function App() {
                     if (kdbxImportError) setKdbxImportError("");
                   }}
                   autoFocus
-                  className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-500 focus:bg-white rounded-lg px-3 py-2 text-xs outline-none text-slate-800 font-semibold transition-all"
+                  className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-500 focus:bg-white rounded-lg px-3 py-2 text-xs outline-none text-slate-800 transition-all"
                 />
               </div>
 
@@ -2961,7 +2984,7 @@ export default function App() {
                     if (kdbxExportError) setKdbxExportError("");
                   }}
                   autoFocus
-                  className="w-full bg-slate-50 border border-slate-200 focus:border-amber-500 focus:bg-white rounded-lg px-3 py-2 text-xs outline-none text-slate-800 font-semibold transition-all"
+                  className="w-full bg-slate-50 border border-slate-200 focus:border-amber-500 focus:bg-white rounded-lg px-3 py-2 text-xs outline-none text-slate-800 transition-all"
                 />
               </div>
               <div>
@@ -2974,7 +2997,7 @@ export default function App() {
                     setKdbxExportConfirm(e.target.value);
                     if (kdbxExportError) setKdbxExportError("");
                   }}
-                  className="w-full bg-slate-50 border border-slate-200 focus:border-amber-500 focus:bg-white rounded-lg px-3 py-2 text-xs outline-none text-slate-800 font-semibold transition-all"
+                  className="w-full bg-slate-50 border border-slate-200 focus:border-amber-500 focus:bg-white rounded-lg px-3 py-2 text-xs outline-none text-slate-800 transition-all"
                 />
               </div>
 

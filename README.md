@@ -5,7 +5,7 @@
 <h1 align="center">SecureVault</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.8.3-blue.svg" alt="version" />
+  <img src="https://img.shields.io/badge/version-1.8.4-blue.svg" alt="version" />
   <img src="https://img.shields.io/badge/Tauri-v2-FFC131?logo=tauri" alt="Tauri" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React" />
   <img src="https://img.shields.io/badge/Rust-🦀-orange?logo=rust" alt="Rust" />
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  基于 <b>Tauri v2 + React 19 + Rust</b> 构建的本地优先密码管理器：<b>AES-256-GCM</b> 加密、<b>Argon2id / PBKDF2</b>、<b>KeePass（.kdbx）</b>互通、<b>TOTP</b> 与 <b>WebDAV</b> 加密同步。数据默认 100% 本地存储，仅在你主动同步或检查更新时联网，且只传输加密数据。
+  基于 <b>Tauri v2 + React 19 + Rust</b> 构建的本地优先密码管理器：<b>AES-256-GCM</b> 加密、<b>Argon2id / PBKDF2</b>、<b>KeePass（.kdbx）</b>互通、<b>TOTP</b> 与 <b>WebDAV</b> 加密同步。数据默认 100% 本地存储；仅在同步或应用启动检查更新时联网，同步只传输加密数据。
 </p>
 
 <p align="center">
@@ -129,7 +129,7 @@
 ### 🌐 界面与更新
 
 - **多语言界面** — 跟随系统语言自动切换（中文环境中文，其余英文）
-- **应用内在线更新**（Windows / macOS）— 设置页检查更新、minisign 签名校验、下载安装并自动重启
+- **应用内在线更新**（Windows / macOS）— 启动时自动检查并显示 NEW 徽标，设置页可手动检查；minisign 签名校验、下载安装并自动重启
 - **AppImage 自动更新** — 内置更新信息（`.upd_info` + `.zsync`），支持 AppImageUpdate 增量更新
 - **WebDAV 加密同步** — 内置 WebDAV 客户端（坚果云 / NAS / Nextcloud）；服务地址自动补全并实时预览实际同步文件，内置图文指引；仅上传密文（服务端零知识），支持解锁 / 保存后自动同步与冲突三选一
 - **本地自动备份** — 每次保存自动保留最近 5 份（间隔至少 10 分钟），设置页可查看并一键恢复
@@ -245,6 +245,7 @@ npm run tauri build
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
+| `v1.8.4` | 2026-12-05 | Esc 逐级返回与输入框视觉优化、启动页图标对齐、文档与隐私说明修正、依赖安全更新 |
 | `v1.8.3` | 2026-12-03 | 启动更新检查不再受 24 小时节流限制，发布新版本后重新打开应用即可发现更新 |
 | `v1.8.2` | 2026-12-03 | 安全加固与数据完整性修复、导入兼容性完善、后台线程与交互优化；安装包元数据补全 |
 | `v1.8.1` | 2026-12-03 | 全新设置中心与关于弹窗、WebDAV 体验优化、创建/解锁/启动页重设计、生成器历史按模式隔离、Steam Guard 验证码、KeePass 字段保真 |

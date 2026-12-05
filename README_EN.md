@@ -5,7 +5,7 @@
 <h1 align="center">SecureVault</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.8.3-blue.svg" alt="version" />
+  <img src="https://img.shields.io/badge/version-1.8.4-blue.svg" alt="version" />
   <img src="https://img.shields.io/badge/Tauri-v2-FFC131?logo=tauri" alt="Tauri" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React" />
   <img src="https://img.shields.io/badge/Rust-🦀-orange?logo=rust" alt="Rust" />
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  Built with <b>Tauri v2 + React 19 + Rust</b> — a local-first password manager with <b>AES-256-GCM</b> encryption, <b>Argon2id / PBKDF2</b>, <b>KeePass (KDBX)</b> import/export, <b>TOTP</b> and encrypted <b>WebDAV</b> sync. All cryptographic operations run in the Rust backend; your data stays local by default and connects only when you enable sync or check for updates.
+  Built with <b>Tauri v2 + React 19 + Rust</b> — a local-first password manager with <b>AES-256-GCM</b> encryption, <b>Argon2id / PBKDF2</b>, <b>KeePass (KDBX)</b> import/export, <b>TOTP</b> and encrypted <b>WebDAV</b> sync. All cryptographic operations run in the Rust backend; your data stays local by default; the app connects only for sync or its startup update check, and sync transfers encrypted data only.
 </p>
 
 <p align="center">
@@ -129,7 +129,7 @@ Both apps share the same data format: enter the **same HTTPS WebDAV URL and the 
 ### 🌐 Internationalization & Updates
 
 - **Multi-language UI** — follows the system locale (Chinese, English fallback)
-- **In-app updates** (Windows / macOS) — check, verify (minisign), download and install from Settings, then relaunch
+- **In-app updates** (Windows / macOS) — checks at startup with a NEW badge, manual check in Settings, minisign verification, download/install and relaunch
 - **AppImage auto-update** — ships `.upd_info` + `.zsync` for AppImageUpdate
 - **Encrypted WebDAV sync** — built-in WebDAV client (Nutstore / NAS / Nextcloud); server URL auto-completion with a live file-path preview and an illustrated setup guide; only ciphertext is uploaded (zero-knowledge server), with auto-sync after unlock/save and 3-way conflict resolution
 - **Local auto backups** — keeps the 5 most recent backups on every save (at least 10 minutes apart), viewable and restorable from Settings
@@ -245,6 +245,7 @@ Output: `src-tauri/target/release/bundle/nsis/` (Windows NSIS installer).
 
 | Version | Date | Notes |
 | --- | --- | --- |
+| `v1.8.4` | 2026-12-05 | Escape navigation and input styling, splash icon alignment, docs/privacy wording fixes, dependency security updates |
 | `v1.8.3` | 2026-12-03 | Startup update check no longer throttled to 24 hours; reopen the app after a release to see it |
 | `v1.8.2` | 2026-12-03 | Security hardening and data-integrity fixes, import compatibility, background-thread and UX improvements; completed package metadata |
 | `v1.8.1` | 2026-12-03 | Redesigned settings center and About dialog, WebDAV UX improvements, new create/unlock/splash screens, per-mode generator history, Steam Guard codes, KeePass field fidelity |

@@ -213,7 +213,7 @@ export const BrowserExtensionHub: React.FC<BrowserExtensionHubProps> = ({
               value={simDomain}
               onChange={(e) => setSimDomain(e.target.value)}
               placeholder={t("测试网址, 如 github.com, google.com")}
-              className="flex-1 bg-white border border-slate-200/80 rounded-lg px-2 py-0.5 text-xs outline-none focus:border-indigo-500 font-mono text-slate-700 font-bold"
+              className="flex-1 bg-white border border-slate-200/80 rounded-lg px-2 py-0.5 text-xs outline-none focus:border-indigo-500 font-mono text-slate-700"
             />
             <span className="text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded font-mono font-medium">{t("当前网页")}</span>
           </div>

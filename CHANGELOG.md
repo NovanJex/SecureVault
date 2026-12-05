@@ -4,6 +4,36 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## v1.8.4 (2026-12-05)
+
+### ✨ 改进
+
+**键盘与界面交互**
+- 统一 Esc 逐级返回：先关闭 WebDAV 冲突、清空历史、KDBX 导入/导出、文件夹弹窗；再关闭文件夹下拉、退出新建/编辑、退出凭证详情
+- 独立弹窗打开时不触发全局返回，避免一次按键关闭多层界面；输入法组字期间忽略 Esc
+- 日期选择器 Esc 改为捕获阶段处理，只关闭日历；文件夹重命名 Esc 只退出重命名
+- 启动页图标改为与解锁页一致的圆形浅蓝底，保留旋转环动效
+- 搜索框、文件夹名称、KDBX 密码、扩展模拟域名等输入框取消粗体，placeholder 统一常规字重
+
+**文档与隐私说明**
+- README 与关于页的联网说明更正为「启动时自动检查更新」，不再使用「仅主动检查更新 / 完全离线运行」的旧表述
+- 新增 SECURITY.md：支持版本、私密漏洞报告渠道与安全边界说明
+- README 修正 Node.js 20+、便携版文件名、Steam Guard 说明、组件数量与 CHANGELOG_EN 链接
+
+### 🔨 优化
+
+**依赖安全更新**
+- 升级 vite 6.4.6、postcss 8.5.34、source-map-js 1.3.0、nanoid 3.3.20、browserslist 4.29.6、baseline-browser-mapping 2.11.41、cookie 0.18.3
+- 修复 12 条 Dependabot 安全告警（5 高 / 6 中 / 1 低），`npm audit` 0 漏洞
+- 剩余 1 条 glib medium 告警待 Tauri/GTK 升级处理
+
+**其他**
+- 移除未使用的 FolderModal 组件与开发示例
+- 补充 RFC 6238 标准 TOTP 测试向量
+- 新增 .gitattributes / .gitignore 仓库规范
+
+---
+
 ## v1.8.3 (2026-12-03)
 
 ### 🔧 修复

@@ -4,6 +4,36 @@ English release notes. Only versions with English notes are listed here (startin
 
 ---
 
+## v1.8.4 (2026-12-05)
+
+### ✨ Improved
+
+**Keyboard & UI interactions**
+- Unified Escape navigation: close WebDAV conflict, clear-history, KDBX import/export and folder dialogs first; then close the folder dropdown, exit create/edit mode, or leave the item detail view
+- Standalone dialogs no longer trigger the global navigation handler, preventing multiple layers from closing with one key press; Escape is ignored during IME composition
+- The date picker handles Escape in the capture phase and closes only the calendar; renaming a folder exits rename mode only
+- The splash icon now matches the unlock screen: a circular light-blue badge with the spinning ring retained
+- Removed bold text from search, folder name, KDBX password and extension simulator inputs; placeholders use a consistent normal weight
+
+**Docs & privacy wording**
+- README and About now state that the app checks for updates at startup instead of claiming updates are only checked manually / the app is fully offline
+- Added SECURITY.md with supported versions, private vulnerability reporting and security scope
+- README corrections for Node.js 20+, portable filename, Steam Guard, component count and CHANGELOG_EN link
+
+### 🔨 Optimized
+
+**Dependency security updates**
+- Upgraded vite 6.4.6, postcss 8.5.34, source-map-js 1.3.0, nanoid 3.3.20, browserslist 4.29.6, baseline-browser-mapping 2.11.41 and cookie 0.18.3
+- Fixed 12 Dependabot security alerts (5 high / 6 medium / 1 low); `npm audit` reports 0 vulnerabilities
+- One remaining glib medium alert awaits a Tauri/GTK upgrade
+
+**Other**
+- Removed the unused FolderModal component and dev-only examples
+- Added RFC 6238 TOTP test vectors
+- Added .gitattributes / .gitignore repository rules
+
+---
+
 ## v1.8.3 (2026-12-03)
 
 ### 🔧 Fixed

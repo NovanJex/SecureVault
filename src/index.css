@@ -91,3 +91,9 @@ body {
 input[type="password"]::-ms-reveal {
   display: none;
 }
+
+/* 占位符始终使用常规字重，避免继承输入框字重导致发粗 */
+input::placeholder,
+textarea::placeholder {
+  font-weight: 400;
+}
