@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="src-tauri/icons/icon.png" alt="SecureVault" width="128" height="128" />
+  <img src="screenshots/hero-zh.png" alt="锁匣 · SecureVault — 零知识跨平台桌面密码管理器" width="100%" />
 </p>
 
-<h1 align="center">SecureVault</h1>
+<h1 align="center">锁匣 · SecureVault</h1>
 
 <p align="center">
   <img src="https://img.shields.io/badge/version-1.9.0-blue.svg" alt="version" />
@@ -156,10 +156,11 @@
 
 | 技术 | 用途 |
 | --- | --- |
-| `Tauri v2` | 桌面框架 — 轻量、原生性能 |
+| `Tauri v2` | Windows / macOS / Linux 桌面壳 — 轻量、原生性能 |
+| `ArkTS / ArkWeb + C++ NAPI` | HarmonyOS PC 原生壳 — 1:1 复用桌面端界面并异步桥接 Rust 核心 |
+| `Rust` | 跨平台共享核心库 `src-core`（Argon2id、PBKDF2、AES-256-GCM、KDBX、TOTP、WebDAV） |
 | `React 19` | UI 渲染层 |
 | `TypeScript` | 类型安全的前端逻辑 |
-| `Rust` | 加密后端 (PBKDF2, Argon2, AES-256-GCM) |
 | `Tailwind CSS v4` | 原子化样式 |
 | `motion` | 动画与过渡效果 |
 | `lucide-react` | 图标库 |
@@ -225,9 +226,12 @@ src-harmonyos/
 
 - **Node.js** 20+
 - **Rust**（通过 [rustup](https://rustup.rs) 安装）
-- **Windows**：需要 [Visual Studio C++ 生成工具](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022)
+- **Windows**：需要 [Visual Studio C++ 生成工具](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022) 与 WebView2（Win10/11 已内置）
+- **macOS**：需要 Xcode Command Line Tools（`xcode-select --install`）
+- **Linux**：需要 WebKitGTK 与 GTK3 开发包（Ubuntu/Debian：`sudo apt install libwebkit2gtk-4.1-dev build-essential libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev`）
+- **HarmonyOS PC**：需 DevEco Studio / HarmonyOS SDK（`ohpm`、`hvigorw`、`aarch64-unknown-linux-ohos` Rust target），或直接通过 GitHub Actions CI 自动构建 `.hap`
 
-### 开发调试
+### 开发调试（Windows / macOS / Linux）
 
 ```bash
 # 安装依赖
@@ -236,8 +240,13 @@ npm install
 # 启动 Tauri 桌面调试模式（热更新）
 npm run tauri dev
 
-# TypeScript 类型检查
+# 前端类型检查与单元测试
 npm run typecheck
+node --test src/utils/webdavSyncLogic.test.ts
+
+# Rust 核心单元测试与桌面壳编译检查
+cargo test --lib --manifest-path src-core/Cargo.toml
+cargo check --manifest-path src-tauri/Cargo.toml
 ```
 
 ### 生产打包
@@ -246,7 +255,7 @@ npm run typecheck
 npm run tauri build
 ```
 
-产物位置：`src-tauri/target/release/bundle/nsis/`（Windows NSIS 安装器）。
+产物位于 `src-tauri/target/release/bundle/` 下对应平台目录（Windows：`nsis/`、`msi/`；macOS：`dmg/`、`macos/`；Linux：`appimage/`、`deb/`、`rpm/`）。HarmonyOS PC 构建流程详见 [.github/workflows/publish.yml](.github/workflows/publish.yml)。
 
 ---
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src-tauri/icons/icon.png" alt="SecureVault" width="128" height="128" />
+  <img src="screenshots/hero-en.png" alt="SecureVault — Zero-Knowledge Cross-Platform Desktop Password Manager" width="100%" />
 </p>
 
 <h1 align="center">SecureVault</h1>
@@ -61,15 +61,15 @@ Both apps share the same data format: enter the **same HTTPS WebDAV URL and the 
 ## 📷 Screenshots
 
 <p align="center">
-  <img src="screenshots/securevault-main.png" alt="Credential detail: login info, TOTP code and password strength" width="100%" />
+  <img src="screenshots/securevault-main-en.png" alt="Credential detail: login info, TOTP code and password strength" width="100%" />
 </p>
 
 | In-app Update | Settings |
 |:---:|:---:|
-| ![In-app update](screenshots/securevault-update.png) | ![Settings](screenshots/securevault-settings.png) |
+| ![In-app update](screenshots/securevault-update-en.png) | ![Settings](screenshots/securevault-settings-en.png) |
 
 <p align="center">
-  <img src="screenshots/securevault-audit.png" alt="Security audit: score, weak, reused and aging passwords" width="100%" />
+  <img src="screenshots/securevault-audit-en.png" alt="Security audit: score, weak, reused and aging passwords" width="100%" />
 </p>
 
 ---
@@ -156,10 +156,11 @@ Both apps share the same data format: enter the **same HTTPS WebDAV URL and the 
 
 | Technology | Usage |
 | --- | --- |
-| `Tauri v2` | Desktop framework — lightweight, native performance |
+| `Tauri v2` | Windows / macOS / Linux desktop shell — lightweight, native performance |
+| `ArkTS / ArkWeb + C++ NAPI` | HarmonyOS PC native shell — 1:1 desktop UI bridged asynchronously to Rust core |
+| `Rust` | Shared cross-platform core `src-core` (Argon2id, PBKDF2, AES-256-GCM, KDBX, TOTP, WebDAV) |
 | `React 19` | UI rendering layer |
 | `TypeScript` | Type-safe frontend logic |
-| `Rust` | Cryptographic backend (PBKDF2, Argon2, AES-256-GCM) |
 | `Tailwind CSS v4` | Utility-first styling |
 | `motion` | Animations and transitions |
 | `lucide-react` | Icon library |
@@ -225,9 +226,12 @@ src-harmonyos/
 
 - **Node.js** 20+
 - **Rust** (via [rustup](https://rustup.rs))
-- **Windows**: [Visual Studio C++ Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022)
+- **Windows**: [Visual Studio C++ Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022) & WebView2 (pre-installed on Win10/11)
+- **macOS**: Xcode Command Line Tools (`xcode-select --install`)
+- **Linux**: WebKitGTK & GTK3 dev packages (Ubuntu/Debian: `sudo apt install libwebkit2gtk-4.1-dev build-essential libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev`)
+- **HarmonyOS PC**: DevEco Studio / HarmonyOS SDK (`ohpm`, `hvigorw`, `aarch64-unknown-linux-ohos` Rust target), or build `.hap` via GitHub Actions CI
 
-### Development
+### Development (Windows / macOS / Linux)
 
 ```bash
 # Install dependencies
@@ -236,8 +240,13 @@ npm install
 # Launch Tauri desktop dev mode (hot reload)
 npm run tauri dev
 
-# TypeScript type check
+# TypeScript type check & unit tests
 npm run typecheck
+node --test src/utils/webdavSyncLogic.test.ts
+
+# Rust core unit tests & Tauri check
+cargo test --lib --manifest-path src-core/Cargo.toml
+cargo check --manifest-path src-tauri/Cargo.toml
 ```
 
 ### Production Build
@@ -246,7 +255,7 @@ npm run typecheck
 npm run tauri build
 ```
 
-Output: `src-tauri/target/release/bundle/nsis/` (Windows NSIS installer).
+Output bundles are written under `src-tauri/target/release/bundle/` per platform (Windows: `nsis/`, `msi/`; macOS: `dmg/`, `macos/`; Linux: `appimage/`, `deb/`, `rpm/`). For HarmonyOS PC build steps, see [.github/workflows/publish.yml](.github/workflows/publish.yml).
 
 ---
 
