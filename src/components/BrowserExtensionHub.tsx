@@ -19,10 +19,12 @@ import {
   MousePointerClick
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { writeText } from '@tauri-apps/plugin-clipboard-manager';
-import { save } from '@tauri-apps/plugin-dialog';
-import { getVersion } from '@tauri-apps/api/app';
-import { invoke } from '@tauri-apps/api/core';
+import {
+  platformWriteClipboard as writeText,
+  platformSaveDialog as save,
+  platformGetVersion as getVersion,
+  platformInvoke as invoke,
+} from '../utils/platformBridge';
 import { VaultItem } from "../types";
 import { generateExtensionZip } from "../utils/extensionGenerator";
 import { t, tf } from "../i18n";

@@ -6,8 +6,10 @@ import {
   FileText, Lock, Code, MessageCircle, AlertTriangle, ChevronRight,
   X, Copy, Check,
 } from "lucide-react";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { open as openUrl } from "@tauri-apps/plugin-shell";
+import {
+  platformWriteClipboard as writeText,
+  platformOpenUrl as openUrl,
+} from "../utils/platformBridge";
 import { t } from "../i18n";
 
 type AboutView = "main" | "privacy" | "security" | "license" | "contact";

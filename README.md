@@ -5,12 +5,12 @@
 <h1 align="center">SecureVault</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.8.5-blue.svg" alt="version" />
+  <img src="https://img.shields.io/badge/version-1.9.0-blue.svg" alt="version" />
   <img src="https://img.shields.io/badge/Tauri-v2-FFC131?logo=tauri" alt="Tauri" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React" />
   <img src="https://img.shields.io/badge/Rust-🦀-orange?logo=rust" alt="Rust" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="license" />
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey" alt="platform" />
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20HarmonyOS%20PC-lightgrey" alt="platform" />
 </p>
 
 <p align="center">
@@ -38,6 +38,7 @@
 | Windows | `SecureVault_vX.X.X_Windows_x64-setup.exe` | `SecureVault_vX.X.X_Windows_Portable.zip`（解压即用） |
 | macOS | `SecureVault_vX.X.X_macOS_universal.dmg`（Intel + M 系列通用） | 拖入 Applications 即可 |
 | Linux | `SecureVault-X.X.X-x86_64.AppImage` | `chmod +x` 后直接运行 |
+| HarmonyOS PC | `SecureVault_vX.X.X_HarmonyOS_PC_Unsigned.hap` | 需通过 DevEco Studio 或鸿蒙侧载工具自签安装 |
 
 > 📦 附加格式：Windows 提供 `_Windows_x64_zh-CN.msi`（MSI 安装器）；Linux 提供 `.deb` 与 `.rpm` 包（文件名不含 `v` 前缀）。
 
@@ -79,11 +80,12 @@
 | --- | --- | --- |
 | 密钥派生 | **Argon2id** (64MB) / **PBKDF2-SHA256** (10万次) | 双算法可选，抗 GPU/ASIC 暴力破解 |
 | 数据加密 | **AES-256-GCM** | 随机 Nonce，认证加密，防篡改 |
-| 文件写入 | 原子写入（临时文件 + 重命名） | 防止意外断电导致数据损坏 |
+| 文件写入 | 原子写入（`0600` 临时文件 + `sync_all` + 重命名） | 防止意外断电损坏并限制同机其他用户读取 |
+| 内存安全 | **Zeroizing** 自动擦除 | 派生密钥与解密缓冲在离开作用域后自动清零 |
 | 完整性校验 | **SHA-256** | 导入备份时自动验证 |
 | 同步传输 | HTTPS（Basic Auth） | 仅上传本地加密后的密文，网盘服务端无法读取内容 |
 | 主密码 | 不存储、不上传 | 密钥由主密码派生，遗失后无法找回 |
-| 存储位置 | 系统应用数据目录 | Windows `%LOCALAPPDATA%` / macOS `Application Support` / Linux `~/.local/share` |
+| 存储位置 | 系统应用数据目录 | Windows `%LOCALAPPDATA%` / macOS `Application Support` / Linux `~/.local/share` / HarmonyOS 应用沙箱 |
 
 ---
 
@@ -186,8 +188,10 @@ src/
 │   ├── useWebDavSync.ts          # WebDAV 同步与自动同步
 │   ├── usePasswordGenerator.ts   # 密码生成逻辑
 │   └── useSecurityAudit.ts       # 审计计算逻辑
-├── utils/               # 9 个工具模块
-│   ├── tauriBridge.ts            # Tauri IPC 封装
+├── utils/               # 11 个工具模块
+│   ├── platformBridge.ts         # 跨端桥（Tauri IPC / HarmonyOS ArkWeb）
+│   ├── tauriBridge.ts            # 统一后端调用封装
+│   ├── webdavSyncLogic.ts        # WebDAV 同步决策纯逻辑（含单测）
 │   ├── vaultStorage.ts           # 加密存储操作
 │   ├── browserImport.ts          # 浏览器 / 1Password / LastPass / Bitwarden 导入
 │   ├── kdbxImport.ts             # KeePass KDBX 导入
@@ -201,11 +205,16 @@ src/
 ├── App.tsx              # 主应用组件
 ├── main.tsx             # 入口
 └── index.css            # 全局样式与动画
+src-core/
+├── src/lib.rs           # 共享 Rust 核心库（加密/存储/KDBX/TOTP/WebDAV/C-FFI）
+└── Cargo.toml           # 核心依赖（cdylib + rlib）
 src-tauri/
-├── src/main.rs          # Rust 加密后端（21 个 Tauri 命令）
-├── Cargo.toml           # Rust 依赖
-├── capabilities/        # Tauri 插件权限
+├── src/main.rs          # Windows / macOS / Linux Tauri 桌面壳（薄包装层）
+├── Cargo.toml           # Tauri 壳依赖
+├── capabilities/        # Tauri 最小化权限配置
 └── icons/               # 应用图标（PNG, ICO, ICNS）
+src-harmonyos/
+└── entry/               # HarmonyOS PC 原生壳（ArkWeb + 异步 C++ NAPI）
 ```
 
 ---
@@ -245,6 +254,7 @@ npm run tauri build
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
+| `v1.9.0` | 2026-12-16 | 新增原生鸿蒙 PC（HarmonyOS PC）支持与共享 Rust 核心库；内存零化、`0600` 原子写、WebDAV 同步保护、权限最小化及浏览器导入修复 |
 | `v1.8.5` | 2026-12-05 | 修复自动锁定后「关于」等弹窗残留在解锁页的问题 |
 | `v1.8.4` | 2026-12-05 | Esc 逐级返回与输入框视觉优化、启动页图标对齐、文档与隐私说明修正、依赖安全更新 |
 | `v1.8.3` | 2026-12-03 | 启动更新检查不再受 24 小时节流限制，发布新版本后重新打开应用即可发现更新 |

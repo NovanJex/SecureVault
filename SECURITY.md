@@ -8,8 +8,8 @@ Only the latest minor release series receives security updates.
 
 | Version | Supported |
 | ------- | --------- |
-| 1.8.x   | ✅ Yes    |
-| < 1.8.0 | ❌ No     |
+| 1.9.x   | ✅ Yes    |
+| < 1.9.0 | ❌ No     |
 
 ## Reporting a Vulnerability / 报告安全漏洞
 

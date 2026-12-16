@@ -1,6 +1,6 @@
 [package]
 name = "secure-vault-desktop"
-version = "1.8.5"
+version = "1.9.0"
 description = "A highly secure, offline-first personal credentials manager built with Rust & Tauri"
 authors = ["SecureVault Team <NovanJex@gmail.com>"]
 license = "MIT"
@@ -11,24 +11,12 @@ edition = "2021"
 tauri-build = { version = "2.0", features = [] }
 
 [dependencies]
+securevault_core = { path = "../src-core" }
 tauri = { version = "2.0", features = [] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-aes-gcm = "0.10.3"
-pbkdf2 = "0.12.2"
-sha2 = "0.10.8"
-argon2 = "0.5"
-rand = "0.8.5"
-base64 = "0.22.1"
-tokio = { version = "1.37.0", features = ["full"] }
-encoding_rs = "0.8"
-keepass = { version = "0.7", features = ["save_kdbx4"] }
-secstr = "0.5"
-totp-rs = "5"
-chrono = "0.4"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-shell = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
-reqwest = { version = "0.13.5", features = ["json"] }

@@ -8,6 +8,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { t, localizeError } from "../i18n";
 import type { VaultItem, VaultFolder } from "../types";
 import { normalizeWebdavUrl } from "../utils/webdavUrl";
+import { decideWebDavSyncAction } from "../utils/webdavSyncLogic";
 import {
   webdavTest, webdavStat, webdavUpload, webdavDownload,
   getWebdavConfig, saveWebdavConfig, clearWebdavConfig,
@@ -78,6 +79,8 @@ interface UseWebDavSyncOptions {
   isLocked: boolean;
   vaultItems: VaultItem[];
   folders: VaultFolder[];
+  /** 同步前强制将防抖编辑落盘，避免上传旧密文或下载 reload 丢失未落盘修改 */
+  flushSave?: () => Promise<void>;
   /** 轻提示（可选，用于自动同步失败的温和提醒） */
   showToast?: (msg: string, type?: "success" | "warning" | "error") => void;
 }
@@ -87,6 +90,7 @@ export function useWebDavSync({
   isLocked,
   vaultItems,
   folders,
+  flushSave,
   showToast,
 }: UseWebDavSyncOptions): WebDavSyncState {
   const [loading, setLoading] = useState(true);
@@ -222,6 +226,7 @@ export function useWebDavSync({
     inFlightRef.current = true;
     setBusy(true);
     try {
+      await flushSave?.();
       const password = await resolvePassword();
       const { url, username } = form;
 
@@ -231,24 +236,23 @@ export function useWebDavSync({
       const snapshot = readSnapshot();
 
       const server = await webdavStat(url, username, password);
-      if (!server.exists) {
-        await uploadLocal(url, username, password, localHash);
-        return;
-      }
-
       const serverKey = server.etag || server.last_modified || "";
-      const serverChanged = !snapshot || serverKey !== snapshot.serverKey;
-      const localChanged = !snapshot || localHash !== snapshot.localHash;
+      const decision = decideWebDavSyncAction({
+        serverExists: server.exists,
+        serverKey,
+        localHash,
+        snapshot,
+      });
 
-      if (!serverChanged && !localChanged) {
+      if (decision === "noop") {
         showToast?.(t("已是最新，无需同步"));
         return;
       }
-      if (localChanged && !serverChanged) {
+      if (decision === "upload") {
         await uploadLocal(url, username, password, localHash);
         return;
       }
-      if (serverChanged && !localChanged) {
+      if (decision === "download") {
         const dl = await webdavDownload(url, username, password);
         await applyDownload(dl.content, dl.stat.etag || dl.stat.last_modified || serverKey);
         return;
@@ -260,7 +264,7 @@ export function useWebDavSync({
       inFlightRef.current = false;
       setBusy(false);
     }
-  }, [form, hasSavedPassword, resolvePassword, uploadLocal, applyDownload, showToast]);
+  }, [form, hasSavedPassword, flushSave, resolvePassword, uploadLocal, applyDownload, showToast]);
 
   const resolveConflict = useCallback(async (choice: ConflictChoice) => {
     setConflict(false);
@@ -268,6 +272,7 @@ export function useWebDavSync({
     inFlightRef.current = true;
     setBusy(true);
     try {
+      await flushSave?.();
       const password = await resolvePassword();
       const { url, username } = form;
       if (choice === "upload") {
@@ -285,7 +290,7 @@ export function useWebDavSync({
       inFlightRef.current = false;
       setBusy(false);
     }
-  }, [form, resolvePassword, uploadLocal, applyDownload, showToast]);
+  }, [form, flushSave, resolvePassword, uploadLocal, applyDownload, showToast]);
 
   const handleDisconnect = useCallback(async () => {
     if (!window.confirm(t("确定要断开 WebDAV 同步吗？已保存的服务器地址与凭据将被删除。"))) return;
@@ -341,6 +346,7 @@ export function useWebDavSync({
       if (inFlightRef.current) return;
       inFlightRef.current = true;
       try {
+        await flushSave?.();
         const password = await resolveSavedPassword();
         const localRaw = await loadSecureVaultFile();
         if (!localRaw) return;
@@ -348,20 +354,21 @@ export function useWebDavSync({
         const snapshot = readSnapshot();
 
         const server = await webdavStat(url, username, password);
-        if (!server.exists) {
-          await uploadLocal(url, username, password, localHash);
-          readyRef.current = true;
-          return;
-        }
         const serverKey = server.etag || server.last_modified || "";
-        const serverChanged = !snapshot || serverKey !== snapshot.serverKey;
-        const localChanged = !snapshot || localHash !== snapshot.localHash;
+        const decision = decideWebDavSyncAction({
+          serverExists: server.exists,
+          serverKey,
+          localHash,
+          snapshot,
+        });
 
-        if (serverChanged && localChanged) {
-          setConflict(true); // 双端变更 → 交给用户选择
-        } else if (serverChanged) {
+        if (decision === "upload" && !server.exists) {
+          await uploadLocal(url, username, password, localHash);
+        } else if (decision === "conflict") {
+          setConflict(true); // 双端变更或远端无版本号 → 交给用户选择
+        } else if (decision === "download") {
           const dl = await webdavDownload(url, username, password);
-          await applyDownload(dl.content, serverKey);
+          await applyDownload(dl.content, dl.stat.etag || dl.stat.last_modified || serverKey);
         }
         readyRef.current = true;
       } catch {
@@ -371,18 +378,18 @@ export function useWebDavSync({
       }
     }, 800);
     return () => clearTimeout(timer);
-  }, [isLocked, masterKey, autoSync, hasSavedPassword, savedConfig, resolveSavedPassword, uploadLocal, applyDownload]);
+  }, [isLocked, masterKey, autoSync, hasSavedPassword, savedConfig, flushSave, resolveSavedPassword, uploadLocal, applyDownload]);
 
   // ---------- 自动同步：本地保存后防抖 2s 上传 ----------
   useEffect(() => {
     if (isLocked || !masterKey || !autoSync || !hasSavedPassword || !savedConfig?.url) return;
     if (!readyRef.current) return; // 解锁后的初次加载不触发
-    if (vaultItems.length === 0 && folders.length === 0) return;
     const { url, username } = savedConfig;
     const timer = setTimeout(async () => {
       if (inFlightRef.current) return;
       inFlightRef.current = true;
       try {
+        await flushSave?.();
         const password = await resolveSavedPassword();
         const localRaw = await loadSecureVaultFile();
         if (!localRaw) return;
@@ -392,11 +399,19 @@ export function useWebDavSync({
 
         const server = await webdavStat(url, username, password);
         const serverKey = server.etag || server.last_modified || "";
-        if (server.exists && snapshot && serverKey !== snapshot.serverKey) {
-          setConflict(true); // 服务器也变了 → 冲突
+        const decision = decideWebDavSyncAction({
+          serverExists: server.exists,
+          serverKey,
+          localHash,
+          snapshot,
+        });
+        if (decision === "conflict") {
+          setConflict(true); // 服务器也变了或无法确认远端未变 → 冲突
           return;
         }
-        await uploadLocal(url, username, password, localHash);
+        if (decision === "upload") {
+          await uploadLocal(url, username, password, localHash);
+        }
       } catch (e) {
         // 自动上传失败：轻量提示，不阻塞本地保存
         showToast?.(t("自动同步上传失败: ") + localizeError(e), "error");
@@ -405,7 +420,7 @@ export function useWebDavSync({
       }
     }, 2000);
     return () => clearTimeout(timer);
-  }, [vaultItems, folders, isLocked, masterKey, autoSync, hasSavedPassword, savedConfig, resolveSavedPassword, uploadLocal, showToast]);
+  }, [vaultItems, folders, isLocked, masterKey, autoSync, hasSavedPassword, savedConfig, flushSave, resolveSavedPassword, uploadLocal, showToast]);
 
   return useMemo<WebDavSyncState>(() => ({
     loading,

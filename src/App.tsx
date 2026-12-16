@@ -39,17 +39,21 @@ import {
   DatabaseBackup
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { writeText } from '@tauri-apps/plugin-clipboard-manager';
-import { save, open } from '@tauri-apps/plugin-dialog';
-import { getVersion } from '@tauri-apps/api/app';
-import { check } from '@tauri-apps/plugin-updater';
-import { relaunch } from '@tauri-apps/plugin-process';
-import { open as shellOpen } from '@tauri-apps/plugin-shell';
+import {
+  isHarmonyOS,
+  platformWriteClipboard as writeText,
+  platformSaveDialog as save,
+  platformOpenDialog as open,
+  platformGetVersion as getVersion,
+  platformCheckUpdate as check,
+  platformRelaunch as relaunch,
+  platformOpenUrl as shellOpen,
+  platformInvoke as invoke,
+} from './utils/platformBridge';
 import { ItemType, VaultItem, VaultFolder } from "./types";
 import { secureRandomIndex } from "./utils/vaultStorage";
 import { computeSha256, decryptVault, deriveMasterKey, exportKdbx, importKdbx } from "./utils/tauriBridge";
 import { DEFAULT_FOLDER_NAME, normalizeFolderName } from "./utils/vaultStorage";
-import { invoke } from '@tauri-apps/api/core';
 import { useVault } from "./hooks/useVault";
 import { usePasswordGenerator } from "./hooks/usePasswordGenerator";
 import { useSecurityAudit } from "./hooks/useSecurityAudit";
@@ -85,7 +89,7 @@ export default function App() {
     isDeriving, derivationProgress, unlockError,
     vaultItems, folders, autoLockTimeout,
     selectedKdf, setSelectedKdf,
-    createMasterPassword, unlockVault, lockVault, forceResetVault, changeMasterPassword,
+    createMasterPassword, unlockVault, lockVault, flushSave, forceResetVault, changeMasterPassword,
     setVaultItems, setFolders, setAutoLockTimeout, setUnlockError,
     masterKey, vaultSalt,
     exportData, importData,
@@ -268,7 +272,8 @@ export default function App() {
   useEffect(() => {
     getVersion().then(setAppVersion).catch(() => {});
   }, []);
-  const isLinuxPlatform = navigator.platform.toLowerCase().includes("linux");
+  const isHarmonyPlatform = isHarmonyOS();
+  const isLinuxPlatform = !isHarmonyPlatform && navigator.platform.toLowerCase().includes("linux");
 
   // 每次启动静默检查更新（不等解锁；Linux 走 AppImageUpdate 不检查，失败静默）
   // 不做 24h 节流：发布新版本后，重新打开应用即可发现更新并显示 NEW 徽章
@@ -336,6 +341,12 @@ export default function App() {
       if (!update) {
         setUpdatePhase("idle");
         setUpdaterStatus(t("已是最新版本"));
+        return;
+      }
+      if (!update.downloadAndInstall) {
+        setUpdatePhase("idle");
+        setUpdateModalOpen(false);
+        await shellOpen(`https://github.com/NovanJex/SecureVault/releases/tag/v${update.version}`);
         return;
       }
       let downloaded = 0, total = 0;
@@ -432,6 +443,7 @@ export default function App() {
     isLocked,
     vaultItems,
     folders,
+    flushSave,
     showToast,
   });
 

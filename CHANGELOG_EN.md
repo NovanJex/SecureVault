@@ -4,6 +4,27 @@ English release notes. Only versions with English notes are listed here (startin
 
 ---
 
+## v1.9.0 (2026-12-16)
+
+### ✨ Added
+
+**Native HarmonyOS PC Support**
+- Extracted a shared Rust core crate (`src-core/`) powering encryption, atomic storage, KDBX, TOTP, and WebDAV sync across both Tauri (Windows / macOS / Linux) and HarmonyOS PC
+- Added a HarmonyOS PC Stage Model native shell (`src-harmonyos/`, `com.novanjex.securevault.desktop`) using ArkWeb local virtual origin + async C++ NAPI to deliver 1:1 desktop UI/UX
+- Added a `build-harmonyos` job to the GitHub Actions release pipeline publishing `SecureVault_v1.9.0_HarmonyOS_PC_Unsigned.hap`
+
+### 🔒 Security & Reliability Hardening
+
+- **Memory & file permission hardening**: Wrapped derived keys and decrypted buffers in `Zeroizing`; enforced `0600` atomic writes (`temp + sync_all + rename`) across vault saves, backup restores, and WebDAV config updates
+- **WebDAV sync safety**: Flush pending debounced vault saves before syncing; stop silently overwriting remote vaults when the server omits both `ETag` and `Last-Modified`; allow syncing an emptied vault
+- **Least-privilege capabilities**: Removed unused clipboard-read permission and scoped `shell:allow-open` to `https?://` URLs in Tauri capabilities
+
+### 🔧 Fixed
+
+- **Browser import**: Preserved Safari CSV `OTPAuth` (TOTP) secrets on import, and added an explicit bilingual error when attempting to import encrypted Bitwarden JSON exports
+
+---
+
 ## v1.8.5 (2026-12-05)
 
 ### 🔧 Fixed

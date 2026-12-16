@@ -13,7 +13,7 @@ import {
 } from "../utils/vaultStorage";
 import { encryptVault, decryptVault, computeSha256, getWebdavConfig, saveWebdavConfig } from "../utils/tauriBridge";
 import { normalizeFolderName } from "../utils/vaultStorage";
-import { getVersion } from '@tauri-apps/api/app';
+import { platformGetVersion as getVersion } from '../utils/platformBridge';
 import { t, localizeError } from '../i18n';
 
 const KDF_STORAGE_KEY = "sv-kdf";
@@ -51,6 +51,7 @@ export interface UseVaultReturn {
   createMasterPassword: (password: string) => Promise<boolean>;
   unlockVault: (password: string) => Promise<boolean>;
   lockVault: () => Promise<void>;
+  flushSave: () => Promise<void>;
   forceResetVault: () => Promise<void>;
   changeMasterPassword: (oldPass: string, newPass: string, newKdf?: "argon2id" | "pbkdf2") => Promise<void>;
 
@@ -451,6 +452,7 @@ export function useVault(): UseVaultReturn {
     createMasterPassword,
     unlockVault: unlock,
     lockVault,
+    flushSave,
     forceResetVault,
     changeMasterPassword,
     setVaultItems, setFolders, setAutoLockTimeout, setUnlockError,

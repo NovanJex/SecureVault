@@ -203,6 +203,7 @@ function mapSafariRow(row: string[], headers: string[]): VaultItem | null {
   const title = get("title") || domainFromUrl(url);
   if (!url && !username && !password) return null;
   const csvNote = get("notes", true);
+  const otpSecret = extractOtpSecret(get("otpauth"));
   return {
     id: randId(), type: "login", title,
     folder: t("Safari 导入"), url, username, password,
@@ -210,6 +211,7 @@ function mapSafariRow(row: string[], headers: string[]): VaultItem | null {
     strength: calculateStrength(password),
     updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
     isFavorite: false, ignoreSecurityWarning: false,
+    ...(otpSecret ? { otpSecret } : {}),
   };
 }
 
@@ -274,6 +276,10 @@ function mapBitwardenCsvRow(row: string[], headers: string[]): VaultItem | null 
 function importBitwardenJson(jsonText: string): ImportResult {
   let data: any;
   try { data = JSON.parse(jsonText); } catch { return { items: [], total: 0, skipped: 0, browserType: "unknown", folderNames: [] }; }
+
+  if (data?.encrypted === true) {
+    throw new Error(t("暂不支持加密版 Bitwarden JSON，请在 Bitwarden 中选择导出未加密的 .json 文件"));
+  }
 
   const rawItems: any[] = data?.items || data?.data?.items || [];
   if (!Array.isArray(rawItems) || rawItems.length === 0) {

@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "SecureVault HarmonyOS PC Entry Module" },
+    { "name": "EntryAbility_desc", "value": "SecureVault Offline Password Manager" },
+    { "name": "EntryAbility_label", "value": "SecureVault" }
+  ]
+}

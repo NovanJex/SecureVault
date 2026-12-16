@@ -766,6 +766,7 @@ const EN: Record<string, string> = {
   "Safari 导入": "Safari Import",
   "LastPass 导入": "LastPass Import",
   "Bitwarden 导入": "Bitwarden Import",
+  "暂不支持加密版 Bitwarden JSON，请在 Bitwarden 中选择导出未加密的 .json 文件": "Encrypted Bitwarden JSON is not supported yet. Please export an unencrypted .json file from Bitwarden.",
   "KeePass 导入": "KeePass Import",
   "未命名条目": "Untitled Item",
   " (重复)": " (duplicate)",

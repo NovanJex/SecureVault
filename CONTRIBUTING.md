@@ -20,11 +20,13 @@
 
 ## 开发环境
 
-- **前端**：React 19 + TypeScript + Tailwind CSS v4
-- **后端**：Rust（src-tauri/src/main.rs）
+- **前端**：React 19 + TypeScript + Tailwind CSS v4（`src/`）
+- **共享核心**：Rust（`src-core/src/lib.rs`）
+- **桌面壳**：Tauri v2（`src-tauri/`）与 HarmonyOS PC 原生壳（`src-harmonyos/`）
 - 提交前运行类型检查：`npm run typecheck`
-- Rust 检查：`cd src-tauri && cargo check`
-- Rust 单元测试：`cd src-tauri && cargo test`
+- 前端逻辑单测：`node --test src/utils/webdavSyncLogic.test.ts`
+- Rust 核心单元测试：`cargo test --lib --manifest-path src-core/Cargo.toml`
+- Tauri 编译检查：`cargo check --manifest-path src-tauri/Cargo.toml`
 
 ## 提交规范
 

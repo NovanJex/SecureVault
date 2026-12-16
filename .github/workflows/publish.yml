@@ -379,10 +379,86 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # 鸿蒙 PC (HarmonyOS NEXT 2in1) 构建：与 Mac / Windows / Linux 并行编译，
+  # 产物通过 artifact 交由 update-release-notes 统一上传至同一个 GitHub Release（避免与 tauri-action 创建草稿产生竞态）
+  build-harmonyos:
+    name: Build HarmonyOS PC Unsigned HAP
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Setup OHOS SDK & CLI
+        uses: ErBWs/setup-ohos@v2
+        with:
+          cache: true
+
+      - name: Install Rust toolchain (ohos target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-ohos
+
+      - name: Run Rust Core Tests
+        run: cargo test --manifest-path src-core/Cargo.toml
+
+      - name: Build Frontend Web Bundle
+        run: |
+          npm install
+          npm run tauri:build
+          mkdir -p src-harmonyos/entry/src/main/resources/rawfile/web
+          cp -R dist/. src-harmonyos/entry/src/main/resources/rawfile/web/
+
+      - name: Cross-Compile libsecurevault_core.so for HarmonyOS (arm64-v8a)
+        working-directory: src-core
+        run: |
+          NDK_PATH="${OHOS_NDK_HOME:-$HOS_SDK_HOME/default/openharmony}"
+          if [ ! -d "$NDK_PATH/native/llvm" ]; then
+            NDK_PATH=$(find "${HOS_SDK_HOME:-$HOME}" -maxdepth 4 -type d -name "openharmony" | head -n 1)
+          fi
+          CLANG="$NDK_PATH/native/llvm/bin/clang"
+          CLANGXX="$NDK_PATH/native/llvm/bin/clang++"
+          LLVM_AR="$NDK_PATH/native/llvm/bin/llvm-ar"
+          SYSROOT="$NDK_PATH/native/sysroot"
+
+          export CC_aarch64_unknown_linux_ohos="$CLANG"
+          export CXX_aarch64_unknown_linux_ohos="$CLANGXX"
+          export AR_aarch64_unknown_linux_ohos="$LLVM_AR"
+          export CFLAGS_aarch64_unknown_linux_ohos="--target=aarch64-linux-ohos --sysroot=$SYSROOT -D__MUSL__"
+          export CXXFLAGS_aarch64_unknown_linux_ohos="--target=aarch64-linux-ohos --sysroot=$SYSROOT -D__MUSL__"
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER="$CLANG"
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_AR="$LLVM_AR"
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_RUSTFLAGS="-C link-arg=--target=aarch64-linux-ohos -C link-arg=--sysroot=$SYSROOT -C link-arg=-Wl,-soname,libsecurevault_core.so"
+
+          cargo build --release --target aarch64-unknown-linux-ohos
+          mkdir -p ../src-harmonyos/entry/libs/arm64-v8a
+          cp target/aarch64-unknown-linux-ohos/release/libsecurevault_core.so ../src-harmonyos/entry/libs/arm64-v8a/libsecurevault_core.so
+
+      - name: Build HarmonyOS PC Unsigned HAP
+        working-directory: src-harmonyos
+        run: |
+          ohpm install --all
+          hvigorw assembleHap --mode module -p product=default -p buildMode=release --no-daemon
+          VERSION="${GITHUB_REF_NAME:-dev}"
+          VERSION="${VERSION//\//-}"
+          mkdir -p dist
+          cp entry/build/default/outputs/default/*.hap "dist/SecureVault_${VERSION}_HarmonyOS_PC_Unsigned.hap"
+
+      - name: Upload HarmonyOS PC HAP Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-harmonyos-pc-hap
+          path: src-harmonyos/dist/SecureVault_*_HarmonyOS_PC_Unsigned.hap
+
   # 全部平台构建完成后，从 CHANGELOG.md 提取当前版本段落自动填充 Release 说明
   # （避免每次都手动复制粘贴版本说明）
   update-release-notes:
-    needs: publish-tauri
+    needs: [publish-tauri, build-harmonyos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-22.04
     permissions:
@@ -390,6 +466,22 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+
+      - name: Download HarmonyOS PC HAP Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-harmonyos-pc-hap
+          path: harmonyos-assets
+
+      - name: Attach HarmonyOS PC HAP to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for f in harmonyos-assets/*.hap; do
+            [ -f "$f" ] || continue
+            gh release upload "${{ github.ref_name }}" "$f" --repo ${{ github.repository }} --clobber
+            echo "✅ 已上传鸿蒙 PC 产物: $(basename "$f")"
+          done
 
       - name: Extract version section from CHANGELOG
         run: |
@@ -434,11 +526,15 @@ jobs:
           >
           > 🐧 Linux 提示：老系统 (Ubuntu 20.04-) 需 `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev`；新系统缺少 libfuse2 用 `./SecureVault-X.X.X-x86_64.AppImage --appimage-extract-and-run`
           >
+          > 💻 HarmonyOS PC 提示：发布包为未签名 `.hap`（包名 `com.novanjex.securevault.desktop`），可通过 DevEco Studio 签名部署或鸿蒙侧载工具自签安装。
+          >
           > ---
           >
           > 🍎 **macOS**: Drag SecureVault.app into the Applications folder before launching (running it directly from the mounted DMG triggers a security prompt on every launch). If macOS reports "cannot verify the developer", choose "Open Anyway" under System Settings → Privacy & Security, or run `xattr -cr /Applications/SecureVault.app` and reopen.
           >
           > 🐧 **Linux**: On older systems (Ubuntu 20.04-) install `libwebkit2gtk-4.1-dev libgtk-3-dev`; if libfuse2 is missing, run `./SecureVault-X.X.X-x86_64.AppImage --appimage-extract-and-run`
+          >
+          > 💻 **HarmonyOS PC**: Unsigned `.hap` package (`com.novanjex.securevault.desktop`). Deploy via DevEco Studio signing or sideload with a HarmonyOS signing tool.
           EOF
 
           echo "--- 生成的 Release 说明 ---"

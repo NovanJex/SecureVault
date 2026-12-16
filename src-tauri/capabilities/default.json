@@ -5,14 +5,15 @@
   "permissions": [
     "core:default",
     "core:window:allow-show",
-    "clipboard-manager:default",
     "clipboard-manager:allow-write-text",
-    "clipboard-manager:allow-read-text",
-    "dialog:default",
     "dialog:allow-open",
     "dialog:allow-save",
-    "shell:default",
-    "shell:allow-open",
+    {
+      "identifier": "shell:allow-open",
+      "allow": [
+        { "url": "^https?://.+" }
+      ]
+    },
     "updater:default",
     "process:default"
   ]

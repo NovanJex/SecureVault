@@ -5,12 +5,12 @@
 <h1 align="center">SecureVault</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.8.5-blue.svg" alt="version" />
+  <img src="https://img.shields.io/badge/version-1.9.0-blue.svg" alt="version" />
   <img src="https://img.shields.io/badge/Tauri-v2-FFC131?logo=tauri" alt="Tauri" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React" />
   <img src="https://img.shields.io/badge/Rust-🦀-orange?logo=rust" alt="Rust" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="license" />
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey" alt="platform" />
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20HarmonyOS%20PC-lightgrey" alt="platform" />
 </p>
 
 <p align="center">
@@ -38,6 +38,7 @@ Get the latest version from [Releases](https://github.com/NovanJex/SecureVault/r
 | Windows | `SecureVault_vX.X.X_Windows_x64-setup.exe` | `SecureVault_vX.X.X_Windows_Portable.zip` (extract and run) |
 | macOS | `SecureVault_vX.X.X_macOS_universal.dmg` (Intel + Apple Silicon) | Drag to Applications |
 | Linux | `SecureVault-X.X.X-x86_64.AppImage` | `chmod +x` and run |
+| HarmonyOS PC | `SecureVault_vX.X.X_HarmonyOS_PC_Unsigned.hap` | Sign and deploy via DevEco Studio or sideload tool |
 
 > 📦 Additional formats: Windows also ships `_Windows_x64_zh-CN.msi`; Linux also provides `.deb` and `.rpm` packages (names without the `v` prefix).
 
@@ -79,11 +80,12 @@ Both apps share the same data format: enter the **same HTTPS WebDAV URL and the 
 | --- | --- | --- |
 | Key Derivation | **Argon2id** (64MB) / **PBKDF2-SHA256** (100K iter) | Dual KDF, user-selectable, GPU/ASIC resistant |
 | Data Encryption | **AES-256-GCM** | Random 12-byte nonce, authenticated encryption, tamper-proof |
-| File I/O | Atomic write (temp + rename) | Prevents corruption on unexpected shutdown |
+| File I/O | Atomic write (`0600` temp + `sync_all` + rename) | Prevents corruption on unexpected shutdown and restricts file access |
+| Memory Hygiene | **Zeroizing** buffers | Derived keys and decrypted plaintext are wiped on drop |
 | Integrity | **SHA-256** checksum | Verified on every backup import |
 | Sync Transport | HTTPS (Basic Auth) | Only locally encrypted ciphertext is uploaded — the WebDAV server cannot read it |
 | Master Password | Never stored or uploaded | Keys are derived from it; losing it means the vault cannot be recovered |
-| Storage | OS app data directory | `%LOCALAPPDATA%` (Windows) / `Application Support` (macOS) / `~/.local/share` (Linux) |
+| Storage | OS app data directory | `%LOCALAPPDATA%` (Windows) / `Application Support` (macOS) / `~/.local/share` (Linux) / HarmonyOS app sandbox |
 
 ---
 
@@ -186,8 +188,10 @@ src/
 │   ├── useWebDavSync.ts          # WebDAV sync and auto-sync
 │   ├── usePasswordGenerator.ts   # generation logic
 │   └── useSecurityAudit.ts       # audit calculation
-├── utils/               # 9 utility modules
-│   ├── tauriBridge.ts            # Tauri IPC wrapper
+├── utils/               # 11 utility modules
+│   ├── platformBridge.ts         # cross-platform bridge (Tauri IPC / HarmonyOS ArkWeb)
+│   ├── tauriBridge.ts            # unified backend wrapper
+│   ├── webdavSyncLogic.ts        # pure WebDAV sync decision logic (+ unit tests)
 │   ├── vaultStorage.ts           # encrypted storage operations
 │   ├── browserImport.ts          # Chrome/1Password/LastPass/Bitwarden import
 │   ├── kdbxImport.ts             # KeePass KDBX import
@@ -201,11 +205,16 @@ src/
 ├── App.tsx              # main application component
 ├── main.tsx             # entry point
 └── index.css            # global styles & animations
+src-core/
+├── src/lib.rs           # shared Rust core crate (crypto/storage/KDBX/TOTP/WebDAV/C-FFI)
+└── Cargo.toml           # core crate dependencies (cdylib + rlib)
 src-tauri/
-├── src/main.rs          # Rust crypto backend (21 Tauri commands)
-├── Cargo.toml           # Rust dependencies
-├── capabilities/        # Tauri plugin permissions
+├── src/main.rs          # Windows / macOS / Linux Tauri shell (thin wrapper)
+├── Cargo.toml           # Tauri shell dependencies
+├── capabilities/        # least-privilege Tauri permissions
 └── icons/               # application icons (PNG, ICO, ICNS)
+src-harmonyos/
+└── entry/               # HarmonyOS PC native shell (ArkWeb + async C++ NAPI)
 ```
 
 ---
@@ -245,6 +254,7 @@ Output: `src-tauri/target/release/bundle/nsis/` (Windows NSIS installer).
 
 | Version | Date | Notes |
 | --- | --- | --- |
+| `v1.9.0` | 2026-12-16 | Added native HarmonyOS PC support and shared Rust core crate; memory zeroization, `0600` atomic writes, WebDAV sync safety, least-privilege capabilities, and browser import fixes |
 | `v1.8.5` | 2026-12-05 | Fixed About and other overlays remaining on the unlock screen after an auto-lock |
 | `v1.8.4` | 2026-12-05 | Escape navigation and input styling, splash icon alignment, docs/privacy wording fixes, dependency security updates |
 | `v1.8.3` | 2026-12-03 | Startup update check no longer throttled to 24 hours; reopen the app after a release to see it |

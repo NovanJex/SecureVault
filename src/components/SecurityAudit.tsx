@@ -2,8 +2,10 @@
 
 import React from "react";
 import { ShieldAlert, ShieldCheck, RefreshCw, AlertTriangle, Copy, EyeOff, Download, Clock } from "lucide-react";
-import { save } from "@tauri-apps/plugin-dialog";
-import { invoke } from "@tauri-apps/api/core";
+import {
+  platformSaveDialog as save,
+  platformInvoke as invoke,
+} from "../utils/platformBridge";
 import { isZh, t, tf } from "../i18n";
 import { KNOWN_COMPROMISED, calculateStrength, parseUpdatedAtMs } from "../hooks/useSecurityAudit";
 import type { ToastType } from "../App";

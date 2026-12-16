@@ -2,7 +2,7 @@
 // 纯 Tauri 桌面应用，无 Web 回退逻辑
 // Tauri v2 自动将 Rust 的 snake_case 参数转换为 camelCase 传递给 JS
 
-import { invoke } from '@tauri-apps/api/core';
+import { platformInvoke as invoke } from './platformBridge';
 
 // ============================================================
 // 核心密码学命令

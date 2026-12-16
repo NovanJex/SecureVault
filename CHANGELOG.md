@@ -4,6 +4,27 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## v1.9.0 (2026-12-16)
+
+### ✨ 新增
+
+**原生鸿蒙 PC（HarmonyOS PC）支持**
+- 抽离跨平台共享 Rust 核心库（`src-core/`），供 Tauri（Windows / macOS / Linux）与鸿蒙 PC 原生壳共用同一套加密、存储、KDBX、TOTP 与 WebDAV 后端
+- 新增 HarmonyOS PC Stage Model 原生工程（`src-harmonyos/`，包名 `com.novanjex.securevault.desktop`），通过 ArkWeb 虚拟本地源 + 异步 C++ NAPI 1:1 复用桌面端界面与交互
+- GitHub Actions 发布流水线新增 `build-harmonyos` 任务，自动产出 `SecureVault_v1.9.0_HarmonyOS_PC_Unsigned.hap`
+
+### 🔒 安全与可靠性加固
+
+- **内存与文件权限加固**：Rust 核心派生密钥与解密缓冲改用 `Zeroizing` 自动擦除；保险箱、自动备份恢复与 WebDAV 配置统一走 `0600` 权限原子写入（临时文件 + `sync_all` + 原子重命名）
+- **WebDAV 同步保护**：同步前强制刷新防抖中的本地保存队列，避免同步到旧数据；当服务端未返回 `ETag` 与 `Last-Modified` 时不再静默覆盖远端，而是按冲突交由用户决策；修复清空保险箱后无法同步的问题
+- **权限最小化**：收紧 Tauri `capabilities`，移除未使用的剪贴板读取权限，并将外链打开范围限定为 `https?://`
+
+### 🔧 修复
+
+- **浏览器导入**：修复 Safari CSV 导入时丢弃 `OTPAuth`（TOTP 两步验证）字段的问题；导入加密版 Bitwarden JSON 时给出明确的中英文错误提示，不再误报空数据
+
+---
+
 ## v1.8.5 (2026-12-05)
 
 ### 🔧 修复

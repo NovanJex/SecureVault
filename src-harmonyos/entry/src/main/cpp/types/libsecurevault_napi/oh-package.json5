@@ -1,0 +1,6 @@
+{
+  "name": "libsecurevault_napi.so",
+  "types": "./index.d.ts",
+  "version": "1.8.5",
+  "description": "Native NAPI bridge to SecureVault Rust Core"
+}

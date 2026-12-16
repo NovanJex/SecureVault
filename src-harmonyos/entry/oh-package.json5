@@ -1,0 +1,11 @@
+{
+  "name": "entry",
+  "version": "1.8.5",
+  "description": "SecureVault HarmonyOS PC Entry Module",
+  "main": "",
+  "author": "SecureVault Team",
+  "license": "MIT",
+  "dependencies": {
+    "libsecurevault_napi.so": "file:./src/main/cpp/types/libsecurevault_napi"
+  }
+}
