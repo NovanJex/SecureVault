@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="screenshots/hero-en.png" alt="SecureVault — Zero-Knowledge Cross-Platform Desktop Password Manager" width="100%" />
+  <img src="screenshots/hero-en.png" alt="Local by Default, Secrets Stay Yours" width="840" />
 </p>
 
 <h1 align="center">SecureVault</h1>
@@ -61,16 +61,33 @@ Both apps share the same data format: enter the **same HTTPS WebDAV URL and the 
 ## 📷 Screenshots
 
 <p align="center">
-  <img src="screenshots/securevault-main-en.png" alt="Credential detail: login info, TOTP code and password strength" width="100%" />
+  <img src="screenshots/securevault-main-en.png" alt="Credential detail: login info, TOTP code and password strength" width="800" />
+  <br />
+  <sub><b>Credential Detail</b> — Login info, built-in TOTP 2FA codes, custom fields, and password strength</sub>
 </p>
 
-| In-app Update | Settings |
-|:---:|:---:|
-| ![In-app update](screenshots/securevault-update-en.png) | ![Settings](screenshots/securevault-settings-en.png) |
+<details>
+<summary><b>More screenshots (Security Audit · Settings Center · In-App Update)</b></summary>
 
 <p align="center">
-  <img src="screenshots/securevault-audit-en.png" alt="Security audit: score, weak, reused and aging passwords" width="100%" />
+  <img src="screenshots/securevault-audit-en.png" alt="Security audit: score, weak, reused and aging passwords" width="780" />
+  <br />
+  <sub><b>Security Audit</b> — Health score, weak / reused / aged / breached password checks and one-click fix</sub>
 </p>
+
+<p align="center">
+  <img src="screenshots/securevault-settings-en.png" alt="Settings center: WebDAV encrypted sync, local auto backups and multi-format import/export" width="780" />
+  <br />
+  <sub><b>Settings Center</b> — Encrypted WebDAV sync, local auto backups, KeePass KDBX and browser import/export</sub>
+</p>
+
+<p align="center">
+  <img src="screenshots/securevault-update-en.png" alt="In-app update: minisign verification and one-click install" width="780" />
+  <br />
+  <sub><b>In-App Update</b> — Startup update check, minisign signature verification, and one-click install</sub>
+</p>
+
+</details>
 
 ---
 

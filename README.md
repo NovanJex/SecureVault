@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="screenshots/hero-zh.png" alt="锁匣 · SecureVault — 零知识跨平台桌面密码管理器" width="100%" />
+  <img src="screenshots/hero-zh.png" alt="数据留在本地，密码只属于你" width="840" />
 </p>
 
 <h1 align="center">锁匣 · SecureVault</h1>
@@ -61,16 +61,33 @@
 ## 📷 界面预览
 
 <p align="center">
-  <img src="screenshots/securevault-main.png" alt="凭证详情：登录信息、TOTP 动态码与密码强度诊断" width="100%" />
+  <img src="screenshots/securevault-main.png" alt="凭证详情：登录信息、TOTP 动态码与密码强度诊断" width="800" />
+  <br />
+  <sub><b>凭证详情</b> — 登录信息、TOTP 动态验证码、自定义字段与密码强度诊断</sub>
 </p>
 
-| 应用内更新 | 设置中心 |
-|:---:|:---:|
-| ![应用内更新](screenshots/securevault-update.png) | ![设置中心](screenshots/securevault-settings.png) |
+<details>
+<summary><b>展开更多界面截图（安全审计 · 设置中心 · 应用内更新）</b></summary>
 
 <p align="center">
-  <img src="screenshots/securevault-audit.png" alt="安全审计：评分、弱密码、复用与老化检测" width="100%" />
+  <img src="screenshots/securevault-audit.png" alt="安全审计：评分、弱密码、复用与老化检测" width="780" />
+  <br />
+  <sub><b>安全审计</b> — 安全评分、弱密码 / 复用 / 老化 / 泄露检测与一键修补</sub>
 </p>
+
+<p align="center">
+  <img src="screenshots/securevault-settings.png" alt="设置中心：WebDAV 加密同步、本地自动备份与多格式导入导出" width="780" />
+  <br />
+  <sub><b>设置中心</b> — WebDAV 加密同步、本地自动备份、KeePass KDBX 与浏览器导入导出</sub>
+</p>
+
+<p align="center">
+  <img src="screenshots/securevault-update.png" alt="应用内更新：minisign 签名校验与一键安装" width="780" />
+  <br />
+  <sub><b>应用内更新</b> — 启动自动检查、minisign 签名校验与一键下载安装</sub>
+</p>
+
+</details>
 
 ---
 
