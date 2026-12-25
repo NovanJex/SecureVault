@@ -220,6 +220,8 @@ export default defineConfig({
   head: [
     ['link', { rel: 'icon', type: 'image/png', href: `${SITE_BASE}/favicon.png` }],
     ['meta', { name: 'theme-color', content: '#175DDC' }],
+    ['meta', { name: 'google-site-verification', content: 'oPx82KEtfIKjN_Qig2tjmX1rewfpQSQECjsO_9ekY34' }],
+    ['meta', { name: 'msvalidate.01', content: '6738C01B7FE04F73F3CDB99DC5F00A0F' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'SecureVault' }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }]
