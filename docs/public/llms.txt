@@ -1,0 +1,35 @@
+# SecureVault Desktop
+
+> Free, open-source, offline-first desktop password manager for Windows, macOS, Linux, and HarmonyOS PC. No account required, no subscription, no ads, and no telemetry.
+
+## Key Facts
+
+- **Official Website (ZH)**: https://novanjex.github.io/SecureVault/
+- **Official Website (EN)**: https://novanjex.github.io/SecureVault/en/
+- **Source Code & Releases**: https://github.com/NovanJex/SecureVault
+- **Companion Mobile App**: SecureVault Mobile (Chinese name: 锁匣) for HarmonyOS, Android, and iOS — https://novanjex.github.io/SecureVault-Mobile/
+- **License**: MIT License (100% free and open source)
+- **Supported Desktop Platforms**: Windows 10/11 (x64 `.exe`, `.zip` portable, `.msi`), macOS Universal (Apple Silicon & Intel `.dmg`), Linux x64 (`AppImage`, `.deb`, `.rpm`), HarmonyOS PC (`.hap`)
+- **Encryption & Security**: Local AES-256-GCM encryption, Argon2id (64 MiB) key derivation (with PBKDF2-SHA256 legacy compatibility), master password never stored or uploaded, atomic file writes, 5 automatic rotating local encrypted backups, clipboard auto-clear after 15 seconds.
+- **Sync & Interoperability**: Optional encrypted WebDAV sync via user's own cloud drive or NAS (Jianguoyun, Nextcloud, Synology NAS, or standard WebDAV); import from Chrome, Edge, Firefox, Safari, 1Password, LastPass, Bitwarden, and KeePass; export encrypted JSON backups or standard KeePass (`.kdbx`) files.
+- **Core Features**: Logins, cards, secure notes, built-in 2FA (TOTP & Steam Guard), smart password & passphrase generator, offline password security audit, local browser extension builder, password history (last 5 versions), Trash bin, and printable Offline Emergency Recovery Kit.
+
+## Documentation (Chinese)
+
+- [安装与首次打开](https://novanjex.github.io/SecureVault/guide/install): Windows、macOS、Linux 与 HarmonyOS PC（鸿蒙电脑）安装步骤、系统安全放行与本地数据目录说明
+- [快速上手与常用功能](https://novanjex.github.io/SecureVault/guide/getting-started): 账号管理、内置 TOTP/Steam 动态验证码、密码生成器、安全体检、浏览器扩展与自动锁定
+- [WebDAV 跨设备同步](https://novanjex.github.io/SecureVault/guide/webdav): 坚果云、群晖 NAS、Nextcloud 加密同步配置、与移动端「锁匣」互通及冲突处理
+- [导入导出与备份](https://novanjex.github.io/SecureVault/guide/migration): 从 Chrome/Edge/Firefox/Safari/1Password/Bitwarden/KeePass 导入、加密备份与换机迁移
+- [安全与隐私](https://novanjex.github.io/SecureVault/guide/security): 本地加密机制、联网边界、安全边界与漏洞私密反馈渠道
+- [常见问题](https://novanjex.github.io/SecureVault/guide/faq): 忘记主密码、系统拦截提示、断网使用、跨端互通与免费承诺解答
+- [更新日志](https://novanjex.github.io/SecureVault/guide/changelog): SecureVault 桌面端从 v1.0.0 至最新版本的完整更新历史
+
+## Documentation (English)
+
+- [Installation & First Launch](https://novanjex.github.io/SecureVault/en/guide/install): Installers for Windows, macOS, Linux, and HarmonyOS PC, OS security prompts, and local data paths
+- [Getting Started](https://novanjex.github.io/SecureVault/en/guide/getting-started): Vault management, built-in 2FA/Steam Guard codes, password generator, security audit, and browser extension
+- [WebDAV Sync](https://novanjex.github.io/SecureVault/en/guide/webdav): Encrypted cloud sync with Jianguoyun, Nextcloud, and Synology NAS, mobile sync, and conflict resolution
+- [Import, Export & Backups](https://novanjex.github.io/SecureVault/en/guide/migration): Migrating from browsers and other password managers, encrypted JSON & KeePass (.kdbx) exports, and local auto backups
+- [Security & Privacy](https://novanjex.github.io/SecureVault/en/guide/security): Local encryption architecture, network boundaries, threat model, and private vulnerability reporting
+- [FAQ](https://novanjex.github.io/SecureVault/en/guide/faq): Common questions about master passwords, offline mode, mobile sync, and open-source licensing
+- [Changelog](https://novanjex.github.io/SecureVault/en/guide/changelog): Full release timeline for SecureVault Desktop

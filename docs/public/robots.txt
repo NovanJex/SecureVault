@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://novanjex.github.io/SecureVault/sitemap.xml
