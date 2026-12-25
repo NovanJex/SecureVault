@@ -1,7 +1,7 @@
 // UpdateModal.tsx — 应用内更新弹窗（Markdown 更新说明 + 下载进度 + 安装状态）
 // 设计参考 Clash Verge Rev 的更新弹窗，样式沿用项目 indigo/slate 规范
 import type { ReactNode } from "react";
-import { Download, ExternalLink, Loader2, RefreshCw, X } from "lucide-react";
+import { Download, Loader2, RefreshCw, X } from "lucide-react";
 import { t } from "../i18n";
 
 export type UpdatePhase = "idle" | "downloading" | "installing" | "error";
@@ -154,10 +154,9 @@ export default function UpdateModal({
             <button
               type="button"
               onClick={onOpenRelease}
-              className="text-[10px] font-bold text-indigo-600 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-100 rounded-lg px-2.5 py-1.5 transition-colors cursor-pointer flex items-center space-x-1"
+              className="text-[10px] font-bold text-indigo-600 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-100 rounded-lg px-2.5 py-1.5 transition-colors cursor-pointer"
             >
-              <span>{t("前往发布页")}</span>
-              <ExternalLink className="w-3 h-3" />
+              {t("前往发布页")}
             </button>
             {closable && (
               <button

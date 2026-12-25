@@ -5,7 +5,7 @@
 // - 事件驱动自动同步：解锁后静默检查、本地保存后防抖 2s 上传
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { t, localizeError } from "../i18n";
+import { t, tf, localizeError } from "../i18n";
 import type { VaultItem, VaultFolder } from "../types";
 import { normalizeWebdavUrl } from "../utils/webdavUrl";
 import { decideWebDavSyncAction } from "../utils/webdavSyncLogic";
@@ -14,9 +14,22 @@ import {
   getWebdavConfig, saveWebdavConfig, clearWebdavConfig,
   encryptVault, decryptVault,
   loadSecureVaultFile, saveSecureVaultFile, computeSha256,
+  saveVaultBaseFile, loadVaultBaseFile, clearVaultBaseFile,
+  mergeVaults, applyMergeResolutions,
+  type MergeConflict, type MergeStats,
 } from "../utils/tauriBridge";
 
 export type ConflictChoice = "upload" | "download";
+
+export interface PendingMergeState {
+  mergedJson: string;
+  conflicts: MergeConflict[];
+  stats: MergeStats;
+  remoteServerKey: string;
+  url: string;
+  username: string;
+  useSavedPassword: boolean;
+}
 
 export interface WebDavSyncState {
   // 配置
@@ -34,8 +47,10 @@ export interface WebDavSyncState {
   handleSave: () => Promise<void>;
   handleSync: () => Promise<void>;
   handleDisconnect: () => Promise<void>;
-  // 冲突
+  // 冲突与智能合并
   conflict: boolean;
+  pendingMerge: PendingMergeState | null;
+  resolveItemConflicts: (choices: Record<string, "local" | "remote">) => Promise<void>;
   resolveConflict: (choice: ConflictChoice) => Promise<void>;
   dismissConflict: () => void;
 }
@@ -76,21 +91,37 @@ function readAutoSync(): boolean {
 
 interface UseWebDavSyncOptions {
   masterKey: string | null;
+  vaultSalt?: string;
   isLocked: boolean;
   vaultItems: VaultItem[];
   folders: VaultFolder[];
+  tombstones?: Record<string, string>;
   /** 同步前强制将防抖编辑落盘，避免上传旧密文或下载 reload 丢失未落盘修改 */
   flushSave?: () => Promise<void>;
+  /** 将合并/下载后的明文 JSON 无刷新同步到内存状态 */
+  applyMergedVaultPayload?: (payloadJson: string, newCiphertext?: string) => void;
   /** 轻提示（可选，用于自动同步失败的温和提醒） */
   showToast?: (msg: string, type?: "success" | "warning" | "error") => void;
 }
 
+function splitRawVault(raw: string): { salt: string; ciphertext: string } {
+  const colonIdx = raw.indexOf(":");
+  if (colonIdx === -1) throw new Error(t("服务器文件格式无效"));
+  const salt = raw.substring(0, colonIdx);
+  const ciphertext = raw.substring(colonIdx + 1);
+  if (!salt || !ciphertext) throw new Error(t("服务器文件格式无效"));
+  return { salt, ciphertext };
+}
+
 export function useWebDavSync({
   masterKey,
+  vaultSalt,
   isLocked,
   vaultItems,
   folders,
+  tombstones,
   flushSave,
+  applyMergedVaultPayload,
   showToast,
 }: UseWebDavSyncOptions): WebDavSyncState {
   const [loading, setLoading] = useState(true);
@@ -101,6 +132,7 @@ export function useWebDavSync({
   const [autoSync, setAutoSync] = useState<boolean>(() => readAutoSync());
   const [lastSyncedAt, setLastSyncedAt] = useState<string>("");
   const [conflict, setConflict] = useState(false);
+  const [pendingMerge, setPendingMerge] = useState<PendingMergeState | null>(null);
 
   /** 防止自动同步和手动操作并发 */
   const inFlightRef = useRef(false);
@@ -138,17 +170,15 @@ export function useWebDavSync({
     return await decryptVault(cfg.passwordEnc, masterKey);
   }, [form.password, masterKey]);
 
-  /** 下载服务器数据 → 主密钥验证 → 替换本地并重新加载 */
-  const applyDownload = useCallback(async (content: string, serverKey: string) => {
-    const colonIdx = content.indexOf(":");
-    if (colonIdx === -1) throw new Error(t("服务器文件格式无效"));
-    const remoteSalt = content.substring(0, colonIdx);
-    const ciphertext = content.substring(colonIdx + 1);
+  /** 验证并解密远端密文（若盐不同给出明确中文提示） */
+  const decryptRemoteVault = useCallback(async (content: string, localRawHint?: string): Promise<{ salt: string; ciphertext: string; plaintext: string }> => {
+    const { salt: remoteSalt, ciphertext } = splitRawVault(content);
     if (!masterKey) throw new Error(t("保险箱未解锁，无法验证下载数据"));
     try {
-      await decryptVault(ciphertext, masterKey);
+      const plaintext = await decryptVault(ciphertext, masterKey);
+      return { salt: remoteSalt, ciphertext, plaintext };
     } catch (err) {
-      const localRaw = await loadSecureVaultFile().catch(() => "");
+      const localRaw = localRawHint ?? (await loadSecureVaultFile().catch(() => ""));
       const localColon = localRaw.indexOf(":");
       const localSalt = localColon !== -1 ? localRaw.substring(0, localColon) : "";
       if (localSalt && remoteSalt && localSalt !== remoteSalt) {
@@ -156,22 +186,110 @@ export function useWebDavSync({
       }
       throw err;
     }
-    await saveSecureVaultFile(content);
-    const hash = await computeSha256(content);
-    writeSnapshot({ serverKey, localHash: hash, syncedAt: new Date().toISOString() });
-    showToast?.(t("已从服务器下载最新数据，正在重新加载…"));
-    setTimeout(() => window.location.reload(), 1200);
-  }, [masterKey, showToast]);
+  }, [masterKey]);
 
-  /** 上传本地数据并更新快照 */
-  const uploadLocal = useCallback(async (url: string, username: string, password: string, localHash: string) => {
+  /** 下载服务器数据 → 主密钥验证 → 替换本地并更新内存状态与合并基线 */
+  const applyDownload = useCallback(async (content: string, serverKey: string) => {
+    const { ciphertext, plaintext } = await decryptRemoteVault(content);
+    await saveSecureVaultFile(content);
+    await saveVaultBaseFile(content).catch(() => {});
+    const hash = await computeSha256(content);
+    const now = new Date().toISOString();
+    writeSnapshot({ serverKey, localHash: hash, syncedAt: now });
+    setLastSyncedAt(now);
+    if (applyMergedVaultPayload) {
+      applyMergedVaultPayload(plaintext, ciphertext);
+      showToast?.(t("已从服务器同步最新数据"));
+    } else {
+      showToast?.(t("已从服务器下载最新数据，正在重新加载…"));
+      setTimeout(() => window.location.reload(), 1200);
+    }
+  }, [decryptRemoteVault, applyMergedVaultPayload, showToast]);
+
+  /** 上传本地数据并更新快照与合并基线 */
+  const uploadLocal = useCallback(async (
+    url: string,
+    username: string,
+    password: string,
+    localHash: string,
+    localRaw?: string
+  ) => {
     const stat = await webdavUpload(url, username, password);
+    const rawToSave = localRaw ?? (await loadSecureVaultFile().catch(() => ""));
+    if (rawToSave) {
+      await saveVaultBaseFile(rawToSave).catch(() => {});
+    }
     const serverKey = stat.etag || stat.last_modified || "";
     const now = new Date().toISOString();
     writeSnapshot({ serverKey, localHash, syncedAt: now });
     setLastSyncedAt(now);
     showToast?.(t("已上传到服务器"));
   }, [showToast]);
+
+  /** 冲突时尝试条目级智能合并：无冲突则自动落盘上传，有冲突则弹出逐条裁决弹窗 */
+  const trySmartMerge = useCallback(async (params: {
+    url: string;
+    username: string;
+    password: string;
+    localRaw: string;
+    serverKey: string;
+    useSavedPassword: boolean;
+  }) => {
+    if (!masterKey) throw new Error(t("保险箱未解锁，无法验证下载数据"));
+    const { url, username, password, localRaw, serverKey, useSavedPassword } = params;
+
+    const dl = await webdavDownload(url, username, password);
+    const { plaintext: remoteJson } = await decryptRemoteVault(dl.content, localRaw);
+    const { salt: localSalt, ciphertext: localCipher } = splitRawVault(localRaw);
+    const localJson = await decryptVault(localCipher, masterKey);
+
+    let baseJson: string | null = null;
+    try {
+      const baseRaw = await loadVaultBaseFile();
+      if (baseRaw) {
+        const { ciphertext: baseCipher } = splitRawVault(baseRaw);
+        baseJson = await decryptVault(baseCipher, masterKey);
+      }
+    } catch {
+      baseJson = null;
+    }
+
+    const result = await mergeVaults(localJson, remoteJson, baseJson);
+    const remoteServerKey = dl.stat.etag || dl.stat.last_modified || serverKey;
+
+    if (result.conflicts.length === 0) {
+      const mergedCipher = await encryptVault(result.mergedJson, masterKey);
+      const mergedRaw = `${localSalt}:${mergedCipher}`;
+      await saveSecureVaultFile(mergedRaw);
+      applyMergedVaultPayload?.(result.mergedJson, mergedCipher);
+      const stat = await webdavUpload(url, username, password);
+      await saveVaultBaseFile(mergedRaw).catch(() => {});
+      const newHash = await computeSha256(mergedRaw);
+      const newServerKey = stat.etag || stat.last_modified || "";
+      const now = new Date().toISOString();
+      writeSnapshot({ serverKey: newServerKey, localHash: newHash, syncedAt: now });
+      setLastSyncedAt(now);
+      showToast?.(
+        tf.mergeAutoSuccess(
+          result.stats.autoAddedFromRemote,
+          result.stats.autoUpdatedFromRemote,
+          result.stats.autoDeletedFromRemote
+        )
+      );
+      return;
+    }
+
+    setPendingMerge({
+      mergedJson: result.mergedJson,
+      conflicts: result.conflicts,
+      stats: result.stats,
+      remoteServerKey,
+      url,
+      username,
+      useSavedPassword,
+    });
+    setConflict(true);
+  }, [masterKey, decryptRemoteVault, applyMergedVaultPayload, showToast]);
 
   // ---------- 手动操作 ----------
   const handleTest = useCallback(async () => {
@@ -249,7 +367,7 @@ export function useWebDavSync({
         return;
       }
       if (decision === "upload") {
-        await uploadLocal(url, username, password, localHash);
+        await uploadLocal(url, username, password, localHash, localRaw);
         return;
       }
       if (decision === "download") {
@@ -257,17 +375,75 @@ export function useWebDavSync({
         await applyDownload(dl.content, dl.stat.etag || dl.stat.last_modified || serverKey);
         return;
       }
-      setConflict(true);
+      await trySmartMerge({
+        url,
+        username,
+        password,
+        localRaw,
+        serverKey,
+        useSavedPassword: false,
+      });
     } catch (e) {
       showToast?.(t("同步失败: ") + localizeError(e), "error");
     } finally {
       inFlightRef.current = false;
       setBusy(false);
     }
-  }, [form, hasSavedPassword, flushSave, resolvePassword, uploadLocal, applyDownload, showToast]);
+  }, [form, hasSavedPassword, flushSave, resolvePassword, uploadLocal, applyDownload, trySmartMerge, showToast]);
+
+  /** 仅使用已保存的凭据解密密码（供后台自动同步调用，避免受表单编辑态干扰） */
+  const resolveSavedPassword = useCallback(async (): Promise<string> => {
+    if (!masterKey) throw new Error(t("保险箱未解锁，无法读取同步凭据"));
+    const cfg = await getWebdavConfig();
+    if (!cfg?.passwordEnc) throw new Error(t("请填写服务器地址、用户名和密码"));
+    return await decryptVault(cfg.passwordEnc, masterKey);
+  }, [masterKey]);
+
+  const resolveItemConflicts = useCallback(async (choices: Record<string, "local" | "remote">) => {
+    if (!pendingMerge || !masterKey) return;
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setBusy(true);
+    try {
+      const { finalJson } = await applyMergeResolutions(
+        pendingMerge.mergedJson,
+        pendingMerge.conflicts,
+        choices
+      );
+      let salt = vaultSalt || "";
+      if (!salt) {
+        const localRaw = await loadSecureVaultFile();
+        salt = splitRawVault(localRaw).salt;
+      }
+      const cipher = await encryptVault(finalJson, masterKey);
+      const mergedRaw = `${salt}:${cipher}`;
+      await saveSecureVaultFile(mergedRaw);
+      applyMergedVaultPayload?.(finalJson, cipher);
+      setPendingMerge(null);
+      setConflict(false);
+
+      const password = pendingMerge.useSavedPassword
+        ? await resolveSavedPassword()
+        : await resolvePassword();
+      const stat = await webdavUpload(pendingMerge.url, pendingMerge.username, password);
+      await saveVaultBaseFile(mergedRaw).catch(() => {});
+      const newHash = await computeSha256(mergedRaw);
+      const newServerKey = stat.etag || stat.last_modified || "";
+      const now = new Date().toISOString();
+      writeSnapshot({ serverKey: newServerKey, localHash: newHash, syncedAt: now });
+      setLastSyncedAt(now);
+      showToast?.(t("冲突已解决并完成同步"));
+    } catch (e) {
+      showToast?.(t("同步失败: ") + localizeError(e), "error");
+    } finally {
+      inFlightRef.current = false;
+      setBusy(false);
+    }
+  }, [pendingMerge, masterKey, vaultSalt, resolveSavedPassword, resolvePassword, applyMergedVaultPayload, showToast]);
 
   const resolveConflict = useCallback(async (choice: ConflictChoice) => {
     setConflict(false);
+    setPendingMerge(null);
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setBusy(true);
@@ -279,7 +455,7 @@ export function useWebDavSync({
         const localRaw = await loadSecureVaultFile();
         if (!localRaw) throw new Error(t("本地保险箱文件不存在"));
         const localHash = await computeSha256(localRaw);
-        await uploadLocal(url, username, password, localHash);
+        await uploadLocal(url, username, password, localHash, localRaw);
       } else {
         const dl = await webdavDownload(url, username, password);
         await applyDownload(dl.content, dl.stat.etag || dl.stat.last_modified || "");
@@ -297,6 +473,7 @@ export function useWebDavSync({
     setBusy(true);
     try {
       await clearWebdavConfig();
+      await clearVaultBaseFile().catch(() => {});
       try {
         localStorage.removeItem(SNAPSHOT_KEY);
       } catch {
@@ -306,6 +483,8 @@ export function useWebDavSync({
       setSavedConfig(null);
       setHasSavedPassword(false);
       setLastSyncedAt("");
+      setPendingMerge(null);
+      setConflict(false);
       showToast?.(t("已断开 WebDAV 同步"));
     } catch (e) {
       showToast?.(t("断开失败: ") + localizeError(e), "error");
@@ -325,14 +504,6 @@ export function useWebDavSync({
       return next;
     });
   }, []);
-
-  /** 仅使用已保存的凭据解密密码（供后台自动同步调用，避免受表单编辑态干扰） */
-  const resolveSavedPassword = useCallback(async (): Promise<string> => {
-    if (!masterKey) throw new Error(t("保险箱未解锁，无法读取同步凭据"));
-    const cfg = await getWebdavConfig();
-    if (!cfg?.passwordEnc) throw new Error(t("请填写服务器地址、用户名和密码"));
-    return await decryptVault(cfg.passwordEnc, masterKey);
-  }, [masterKey]);
 
   // ---------- 自动同步：解锁后静默检查 ----------
   useEffect(() => {
@@ -363,9 +534,16 @@ export function useWebDavSync({
         });
 
         if (decision === "upload" && !server.exists) {
-          await uploadLocal(url, username, password, localHash);
+          await uploadLocal(url, username, password, localHash, localRaw);
         } else if (decision === "conflict") {
-          setConflict(true); // 双端变更或远端无版本号 → 交给用户选择
+          await trySmartMerge({
+            url,
+            username,
+            password,
+            localRaw,
+            serverKey,
+            useSavedPassword: true,
+          });
         } else if (decision === "download") {
           const dl = await webdavDownload(url, username, password);
           await applyDownload(dl.content, dl.stat.etag || dl.stat.last_modified || serverKey);
@@ -378,7 +556,7 @@ export function useWebDavSync({
       }
     }, 800);
     return () => clearTimeout(timer);
-  }, [isLocked, masterKey, autoSync, hasSavedPassword, savedConfig, flushSave, resolveSavedPassword, uploadLocal, applyDownload]);
+  }, [isLocked, masterKey, autoSync, hasSavedPassword, savedConfig, flushSave, resolveSavedPassword, uploadLocal, applyDownload, trySmartMerge]);
 
   // ---------- 自动同步：本地保存后防抖 2s 上传 ----------
   useEffect(() => {
@@ -406,11 +584,18 @@ export function useWebDavSync({
           snapshot,
         });
         if (decision === "conflict") {
-          setConflict(true); // 服务器也变了或无法确认远端未变 → 冲突
+          await trySmartMerge({
+            url,
+            username,
+            password,
+            localRaw,
+            serverKey,
+            useSavedPassword: true,
+          });
           return;
         }
         if (decision === "upload") {
-          await uploadLocal(url, username, password, localHash);
+          await uploadLocal(url, username, password, localHash, localRaw);
         }
       } catch (e) {
         // 自动上传失败：轻量提示，不阻塞本地保存
@@ -420,7 +605,12 @@ export function useWebDavSync({
       }
     }, 2000);
     return () => clearTimeout(timer);
-  }, [vaultItems, folders, isLocked, masterKey, autoSync, hasSavedPassword, savedConfig, flushSave, resolveSavedPassword, uploadLocal, showToast]);
+  }, [vaultItems, folders, tombstones, isLocked, masterKey, autoSync, hasSavedPassword, savedConfig, flushSave, resolveSavedPassword, uploadLocal, trySmartMerge, showToast]);
+
+  const dismissConflict = useCallback(() => {
+    setConflict(false);
+    setPendingMerge(null);
+  }, []);
 
   return useMemo<WebDavSyncState>(() => ({
     loading,
@@ -437,11 +627,13 @@ export function useWebDavSync({
     handleSync,
     handleDisconnect,
     conflict,
+    pendingMerge,
+    resolveItemConflicts,
     resolveConflict,
-    dismissConflict: () => setConflict(false),
+    dismissConflict,
   }), [
     loading, hasSavedPassword, configured, form, autoSync, toggleAutoSync,
     lastSyncedAt, busy, handleTest, handleSave, handleSync, handleDisconnect,
-    conflict, resolveConflict,
+    conflict, pendingMerge, resolveItemConflicts, resolveConflict, dismissConflict,
   ]);
 }

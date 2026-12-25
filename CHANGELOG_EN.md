@@ -4,6 +4,35 @@ English release notes. Only versions with English notes are listed here (startin
 
 ---
 
+## v1.10.0 (2026-12-25)
+
+### ✨ Added
+
+**WebDAV Entry-Level Smart Merge (1:1 Mobile Contract Alignment)**
+- Added a 3-way / 2-way entry-level merge engine in the shared Rust core (`src-core/`) with encrypted merge baselines (`vault.base.enc`), permanent-delete tombstones (`tombstones` with 90-day GC), UTC millisecond `updatedAt` timestamps (backward-compatible with legacy minute format), and passthrough preservation of mobile top-level fields such as `standaloneTotps`
+- Automatically merges disjoint edits across devices without data loss; only prompts a per-entry diff resolution dialog when the same item has concurrent edits or delete-vs-edit conflicts, automatically preserving overwritten passwords in `passwordHistory`
+- Wired across all four desktop targets: Windows, macOS, Linux (Tauri), and HarmonyOS PC
+
+**Cross-Platform Desktop Keyboard Shortcuts**
+- Adapts automatically to macOS (`⌘`) and Windows / Linux / HarmonyOS PC (`Ctrl`): `⌘/Ctrl + K` focus search, `⌘/Ctrl + N` new credential, `⌘/Ctrl + L` lock vault
+- Supports `↑ / ↓ / Enter` list navigation and `⌘/Ctrl + Shift + C / U` in credential details to copy password / username; automatically suppressed while locked, in modals, or during IME composition
+
+**Offline Emergency Recovery Kit**
+- Added an Emergency Recovery Kit entry under Settings → Import & Export with one-click bilingual printing (PDF / paper) and offline HTML export
+- Strictly zero-knowledge: never includes plaintext passwords; pre-fills only the WebDAV URL (without password), 3-step recovery instructions, and handwritten master password blanks
+
+### 🎨 Improved
+
+- **About & Update Modals**: Added a direct Official Website button to the About modal footer; removed the external-link arrow icon from the Release Notes button in the update modal
+- **Release Notes Layout**: Reordered bilingual GitHub Release notes to Chinese notes → Chinese platform tips → English notes → English platform tips
+
+### 🔧 Engineering & Security
+
+- **Frontend Code-Splitting**: Lazy-loaded Security Audit, Password Generator, Browser Extension Hub, and Emergency Kit via `React.lazy`, reducing the main bundle from `838 kB` to `648 kB`
+- **Dependencies & CI**: Fixed moderate `semver` vulnerability (`npm audit --omit=dev`: 0 vulnerabilities); upgraded GitHub Actions (`checkout@v5`, `setup-node@v6`, `upload-artifact@v7`, `download-artifact@v8`) to clear Node 20 deprecation warnings; cleaned up stray HarmonyOS IDE files and ArkTS warnings
+
+---
+
 ## v1.9.0 (2026-12-16)
 
 ### ✨ Added

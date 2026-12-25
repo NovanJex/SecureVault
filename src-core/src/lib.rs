@@ -13,6 +13,12 @@ use std::os::raw::c_char;
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
+pub mod merge;
+pub use merge::{
+    apply_merge_resolutions, merge_vaults, ApplyResolutionsResult, ConflictKind, MergeConflict,
+    MergeResult, MergeStats,
+};
+
 /// Unix 平台收紧敏感文件权限为仅当前用户可读写（0600）
 fn restrict_file_permissions(path: &Path) {
     #[cfg(unix)]
@@ -202,6 +208,38 @@ pub fn load_vault_file(data_dir: &Path) -> Result<String, String> {
         .map_err(|e| format!("ERR_STORAGE_READ: {}", e))?;
 
     Ok(contents)
+}
+
+pub fn get_vault_base_path(data_dir: &Path) -> Result<PathBuf, String> {
+    if !data_dir.exists() {
+        fs::create_dir_all(data_dir).map_err(|e| format!("ERR_DATA_DIR_CREATE: {}", e))?;
+    }
+    Ok(data_dir.join("vault.base.enc"))
+}
+
+pub fn save_vault_base_file(data_dir: &Path, ciphertext_b64: &str) -> Result<(), String> {
+    let file_path = get_vault_base_path(data_dir)?;
+    atomic_write_bytes(&file_path, ciphertext_b64.as_bytes())
+}
+
+pub fn load_vault_base_file(data_dir: &Path) -> Result<String, String> {
+    let file_path = get_vault_base_path(data_dir)?;
+    if !file_path.exists() {
+        return Ok(String::new());
+    }
+    let mut file = File::open(file_path).map_err(|e| format!("ERR_STORAGE_OPEN: {}", e))?;
+    let mut contents = String::new();
+    file.read_to_string(&mut contents)
+        .map_err(|e| format!("ERR_STORAGE_READ: {}", e))?;
+    Ok(contents)
+}
+
+pub fn clear_vault_base_file(data_dir: &Path) -> Result<(), String> {
+    let file_path = get_vault_base_path(data_dir)?;
+    if file_path.exists() {
+        fs::remove_file(&file_path).map_err(|e| format!("ERR_STORAGE_REMOVE: {}", e))?;
+    }
+    Ok(())
 }
 
 pub fn write_export_file(path: &Path, content: &str) -> Result<(), String> {
@@ -1130,6 +1168,24 @@ fn arg_str<'a>(args: &'a serde_json::Value, key: &str) -> Result<&'a str, String
         .ok_or_else(|| format!("ERR_ARG_MISSING: {}", key))
 }
 
+fn arg_str_any<'a>(args: &'a serde_json::Value, keys: &[&str]) -> Result<&'a str, String> {
+    for k in keys {
+        if let Some(s) = args.get(*k).and_then(|v| v.as_str()) {
+            return Ok(s);
+        }
+    }
+    Err(format!("ERR_ARG_MISSING: {}", keys[0]))
+}
+
+fn arg_opt_str_any<'a>(args: &'a serde_json::Value, keys: &[&str]) -> Option<&'a str> {
+    for k in keys {
+        if let Some(s) = args.get(*k).and_then(|v| v.as_str()) {
+            return Some(s);
+        }
+    }
+    None
+}
+
 fn dispatch_json(cmd: &str, args: &serde_json::Value) -> Result<serde_json::Value, String> {
     match cmd {
         "derive_master_key" => {
@@ -1162,6 +1218,56 @@ fn dispatch_json(cmd: &str, args: &serde_json::Value) -> Result<serde_json::Valu
         "load_vault_file" => {
             let data_dir = Path::new(arg_str(args, "dataDir")?);
             Ok(serde_json::Value::String(load_vault_file(data_dir)?))
+        }
+        "save_vault_base_file" => {
+            let data_dir = Path::new(arg_str_any(args, &["dataDir", "data_dir"])?);
+            let ciphertext_b64 = arg_str_any(args, &["ciphertextB64", "ciphertext_b64"])?;
+            save_vault_base_file(data_dir, ciphertext_b64)?;
+            Ok(serde_json::Value::Null)
+        }
+        "load_vault_base_file" => {
+            let data_dir = Path::new(arg_str_any(args, &["dataDir", "data_dir"])?);
+            Ok(serde_json::Value::String(load_vault_base_file(data_dir)?))
+        }
+        "clear_vault_base_file" => {
+            let data_dir = Path::new(arg_str_any(args, &["dataDir", "data_dir"])?);
+            clear_vault_base_file(data_dir)?;
+            Ok(serde_json::Value::Null)
+        }
+        "merge_vaults" => {
+            let local_json = arg_str_any(args, &["localJson", "local_json"])?;
+            let remote_json = arg_str_any(args, &["remoteJson", "remote_json"])?;
+            let base_json = arg_opt_str_any(args, &["baseJson", "base_json"]);
+            let now_iso = arg_opt_str_any(args, &["nowIso", "now_iso"]);
+            serde_json::to_value(merge_vaults(local_json, remote_json, base_json, now_iso)?)
+                .map_err(|e| e.to_string())
+        }
+        "apply_merge_resolutions" => {
+            let merged_json = arg_str_any(args, &["mergedJson", "merged_json"])?;
+            let conflicts: Vec<MergeConflict> = args
+                .get("conflicts")
+                .cloned()
+                .ok_or_else(|| "ERR_ARG_MISSING: conflicts".to_string())
+                .and_then(|v| {
+                    serde_json::from_value(v)
+                        .map_err(|e| format!("ERR_ARG_INVALID: conflicts: {}", e))
+                })?;
+            let choices: std::collections::HashMap<String, String> = args
+                .get("choices")
+                .cloned()
+                .ok_or_else(|| "ERR_ARG_MISSING: choices".to_string())
+                .and_then(|v| {
+                    serde_json::from_value(v)
+                        .map_err(|e| format!("ERR_ARG_INVALID: choices: {}", e))
+                })?;
+            let now_iso = arg_opt_str_any(args, &["nowIso", "now_iso"]);
+            serde_json::to_value(apply_merge_resolutions(
+                merged_json,
+                &conflicts,
+                &choices,
+                now_iso,
+            )?)
+            .map_err(|e| e.to_string())
         }
         "list_vault_backups" => {
             let data_dir = Path::new(arg_str(args, "dataDir")?);

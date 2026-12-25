@@ -450,7 +450,7 @@ jobs:
           cp entry/build/default/outputs/default/*.hap "dist/SecureVault_${VERSION}_HarmonyOS_PC_Unsigned.hap"
 
       - name: Upload HarmonyOS PC HAP Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-harmonyos-pc-hap
           path: src-harmonyos/dist/SecureVault_*_HarmonyOS_PC_Unsigned.hap
@@ -468,7 +468,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Download HarmonyOS PC HAP Artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-harmonyos-pc-hap
           path: harmonyos-assets
@@ -512,14 +512,7 @@ jobs:
           fi
 
           cp notes_zh.md notes.md
-          if [ -s notes_en.md ]; then
-            printf '\n---\n\n' >> notes.md
-            cat notes_en.md >> notes.md
-          else
-            echo "ℹ️ CHANGELOG_EN.md 中无 v${VER} 英文段，Release 说明仅含中文"
-          fi
-
-          # 追加平台安装提示（固定内容，不写进 CHANGELOG；中英双语）
+          # 追加中文平台安装提示（固定内容，不写进 CHANGELOG）
           cat >> notes.md <<'EOF'
 
           > 🍎 macOS 提示：请先将 SecureVault.app 拖入「应用程序」文件夹再启动（直接从 DMG 挂载盘运行会导致每次启动都弹出安全授权）。如提示"无法验证开发者"，在「系统设置 → 隐私与安全性」点「仍要打开」，或终端执行 `xattr -cr /Applications/SecureVault.app` 后重新打开
@@ -527,15 +520,23 @@ jobs:
           > 🐧 Linux 提示：老系统 (Ubuntu 20.04-) 需 `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev`；新系统缺少 libfuse2 用 `./SecureVault-X.X.X-x86_64.AppImage --appimage-extract-and-run`
           >
           > 💻 HarmonyOS PC 提示：发布包为未签名 `.hap`（包名 `com.novanjex.securevault.desktop`），可通过 DevEco Studio 签名部署或鸿蒙侧载工具自签安装。
-          >
-          > ---
-          >
+          EOF
+
+          if [ -s notes_en.md ]; then
+            printf '\n---\n\n' >> notes.md
+            cat notes_en.md >> notes.md
+            # 追加英文平台安装提示
+            cat >> notes.md <<'EOF'
+
           > 🍎 **macOS**: Drag SecureVault.app into the Applications folder before launching (running it directly from the mounted DMG triggers a security prompt on every launch). If macOS reports "cannot verify the developer", choose "Open Anyway" under System Settings → Privacy & Security, or run `xattr -cr /Applications/SecureVault.app` and reopen.
           >
           > 🐧 **Linux**: On older systems (Ubuntu 20.04-) install `libwebkit2gtk-4.1-dev libgtk-3-dev`; if libfuse2 is missing, run `./SecureVault-X.X.X-x86_64.AppImage --appimage-extract-and-run`
           >
           > 💻 **HarmonyOS PC**: Unsigned `.hap` package (`com.novanjex.securevault.desktop`). Deploy via DevEco Studio signing or sideload with a HarmonyOS signing tool.
           EOF
+          else
+            echo "ℹ️ CHANGELOG_EN.md 中无 v${VER} 英文段，Release 说明仅含中文"
+          fi
 
           echo "--- 生成的 Release 说明 ---"
           cat notes.md

@@ -33,6 +33,18 @@ const EMPTY_VAULT: VaultPayload = {
   autoLockTimeout: 15,
 };
 
+const KNOWN_ROOT_KEYS = new Set(["items", "folders", "autoLockTimeout", "tombstones"]);
+
+function extractExtraRootFields(data: Record<string, unknown>): Record<string, unknown> {
+  const extra: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(data)) {
+    if (!KNOWN_ROOT_KEYS.has(k)) {
+      extra[k] = v;
+    }
+  }
+  return extra;
+}
+
 export interface UseVaultReturn {
   // 状态
   isLocked: boolean;
@@ -44,6 +56,7 @@ export interface UseVaultReturn {
   vaultItems: VaultItem[];
   folders: VaultFolder[];
   autoLockTimeout: number;
+  tombstones: Record<string, string>;
   selectedKdf: "argon2id" | "pbkdf2";
   setSelectedKdf: React.Dispatch<React.SetStateAction<"argon2id" | "pbkdf2">>;
 
@@ -60,6 +73,8 @@ export interface UseVaultReturn {
   setFolders: React.Dispatch<React.SetStateAction<VaultFolder[]>>;
   setAutoLockTimeout: React.Dispatch<React.SetStateAction<number>>;
   setUnlockError: React.Dispatch<React.SetStateAction<string>>;
+  recordTombstones: (ids: string[]) => void;
+  applyMergedVaultPayload: (payloadJson: string, newCiphertext?: string) => void;
 
   // 导入导出
   masterKey: string | null;
@@ -84,7 +99,10 @@ export function useVault(): UseVaultReturn {
   const [vaultItems, setVaultItems] = useState<VaultItem[]>([]);
   const [folders, setFolders] = useState<VaultFolder[]>([]);
   const [autoLockTimeout, setAutoLockTimeout] = useState(15);
+  const [tombstones, setTombstones] = useState<Record<string, string>>({});
   const [selectedKdf, setSelectedKdf] = useState<"argon2id" | "pbkdf2">(() => readSavedKdf());
+  /** 保留未知顶层键（如移动端 standaloneTotps），自动保存 / 改密时原样写回 */
+  const extraRootFieldsRef = useRef<Record<string, unknown>>({});
 
   useEffect(() => {
     try {
@@ -162,14 +180,17 @@ export function useVault(): UseVaultReturn {
     }
 
     dirtyRef.current = true;
+    const payload: VaultPayload = {
+      ...extraRootFieldsRef.current,
+      items: vaultItems,
+      folders,
+      autoLockTimeout,
+      ...(Object.keys(tombstones).length > 0 ? { tombstones } : {}),
+    };
     latestSaveArgsRef.current = {
       masterKey,
       salt: vaultSalt,
-      payload: {
-        items: vaultItems,
-        folders,
-        autoLockTimeout,
-      },
+      payload,
     };
 
     if (saveTimerRef.current) {
@@ -186,7 +207,7 @@ export function useVault(): UseVaultReturn {
         saveTimerRef.current = null;
       }
     };
-  }, [vaultItems, folders, autoLockTimeout, masterKey, vaultSalt, isLocked, flushSave]);
+  }, [vaultItems, folders, autoLockTimeout, tombstones, masterKey, vaultSalt, isLocked, flushSave]);
 
   // ===== 保险箱生命周期 =====
 
@@ -275,10 +296,12 @@ export function useVault(): UseVaultReturn {
       await delay(50);
 
       skipNextAutoSaveRef.current = true;
+      extraRootFieldsRef.current = extractExtraRootFields(data);
       setMasterKey(key);
       setVaultItems((data.items || []).map((i) => ({ ...i, folder: normalizeFolderName(i.folder) })));
       setFolders(data.folders || []);
       setAutoLockTimeout(data.autoLockTimeout ?? 15);
+      setTombstones(data.tombstones && typeof data.tombstones === "object" ? data.tombstones : {});
       setIsDeriving(false);
       setIsLocked(false);
       setDerivationProgress("");
@@ -296,10 +319,12 @@ export function useVault(): UseVaultReturn {
     await flushSave();
     latestSaveArgsRef.current = null;
     dirtyRef.current = false;
+    extraRootFieldsRef.current = {};
     setIsLocked(true);
     setMasterKey(null);
     setVaultItems([]);
     setFolders([]);
+    setTombstones({});
   }, [flushSave]);
 
   /** 强制重置 — 清除加密文件并重置所有状态 */
@@ -310,9 +335,11 @@ export function useVault(): UseVaultReturn {
     }
     dirtyRef.current = false;
     latestSaveArgsRef.current = null;
+    extraRootFieldsRef.current = {};
     await clearVault();
     setVaultItems([]);
     setFolders([]);
+    setTombstones({});
     setMasterKey(null);
     setVaultSalt("");
     setStoredCiphertext("");
@@ -344,7 +371,13 @@ export function useVault(): UseVaultReturn {
 
     // 2. 用新密码 + 新 salt 重新加密并保存
     const oldKey = masterKey;
-    const currentData: VaultPayload = { items: vaultItems, folders, autoLockTimeout };
+    const currentData: VaultPayload = {
+      ...extraRootFieldsRef.current,
+      items: vaultItems,
+      folders,
+      autoLockTimeout,
+      ...(Object.keys(tombstones).length > 0 ? { tombstones } : {}),
+    };
     const { salt: newSalt, masterKey: newKey, ciphertext: newCiphertext } = await createVaultFile(newPass, currentData, kdf);
 
     // 2.5 若已配置 WebDAV 凭据，用新主密钥重新加密 passwordEnc，避免改密后同步失效
@@ -367,7 +400,39 @@ export function useVault(): UseVaultReturn {
     setVaultSalt(newSalt);
     setStoredCiphertext(newCiphertext);
     if (newKdf) setSelectedKdf(newKdf);
-  }, [flushSave, masterKey, vaultSalt, storedCiphertext, selectedKdf, vaultItems, folders, autoLockTimeout]);
+  }, [flushSave, masterKey, vaultSalt, storedCiphertext, selectedKdf, vaultItems, folders, autoLockTimeout, tombstones]);
+
+  /** 记录永久删除墓碑（防止多端 WebDAV 合并时被旧端复活） */
+  const recordTombstones = useCallback((ids: string[]) => {
+    if (!ids.length) return;
+    const now = new Date().toISOString();
+    setTombstones((prev) => {
+      const next = { ...prev };
+      for (const id of ids) {
+        if (id) next[id] = now;
+      }
+      return next;
+    });
+  }, []);
+
+  /** 将 WebDAV 合并/下载后的明文 JSON 同步到内存状态（已落盘，不触发冗余自动保存） */
+  const applyMergedVaultPayload = useCallback((payloadJson: string, newCiphertext?: string) => {
+    const data = JSON.parse(payloadJson) as VaultPayload;
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    dirtyRef.current = false;
+    skipNextAutoSaveRef.current = true;
+    extraRootFieldsRef.current = extractExtraRootFields(data);
+    setVaultItems((data.items || []).map((i) => ({ ...i, folder: normalizeFolderName(i.folder) })));
+    setFolders(data.folders || []);
+    setAutoLockTimeout(data.autoLockTimeout ?? 15);
+    setTombstones(data.tombstones && typeof data.tombstones === "object" ? data.tombstones : {});
+    if (newCiphertext) {
+      setStoredCiphertext(newCiphertext);
+    }
+  }, []);
 
   // ===== 导入导出 =====
 
@@ -447,7 +512,7 @@ export function useVault(): UseVaultReturn {
   return {
     isLocked, vaultLoaded, isFirstTime,
     isDeriving, derivationProgress, unlockError,
-    vaultItems, folders, autoLockTimeout,
+    vaultItems, folders, autoLockTimeout, tombstones,
     selectedKdf, setSelectedKdf,
     createMasterPassword,
     unlockVault: unlock,
@@ -456,6 +521,7 @@ export function useVault(): UseVaultReturn {
     forceResetVault,
     changeMasterPassword,
     setVaultItems, setFolders, setAutoLockTimeout, setUnlockError,
+    recordTombstones, applyMergedVaultPayload,
     masterKey, vaultSalt,
     exportData, importData,
   };

@@ -4,6 +4,35 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## v1.10.0 (2026-12-25)
+
+### ✨ 新增
+
+**WebDAV 条目级智能合并（与移动端 1:1 契约对齐）**
+- 在共享 Rust 核心（`src-core/`）实现 3-way / 2-way 条目级无损合并引擎，支持加密合并基线（`vault.base.enc`）、彻底删除墓碑（`tombstones` + 90 天自动清理）、UTC 毫秒级 `updatedAt`（兼容历史分钟格式），并透传移动端 `standaloneTotps` 等扩展字段
+- 多端修改不同条目时自动无损合并并同步；仅同一条目在双端同时修改或发生删改冲突时，弹出逐条对比裁决窗口（支持字段差异对比、密码显隐与一键批量选择），被覆盖的旧密码自动压入历史密码（`passwordHistory`）永不丢失
+- Windows / macOS / Linux（Tauri）与 HarmonyOS PC 四端全链路打通
+
+**跨平台桌面键盘快捷键体系**
+- 自动适配 macOS（`⌘`）与 Windows / Linux / 鸿蒙 PC（`Ctrl`）：`⌘/Ctrl + K` 聚焦搜索、`⌘/Ctrl + N` 新建凭证、`⌘/Ctrl + L` 立即锁定
+- 凭证列表支持 `↑ / ↓ / Enter` 键盘导航，详情页支持 `⌘/Ctrl + Shift + C / U` 快捷复制密码与用户名；锁屏、弹窗打开与中文输入法组合态下自动禁用防误触
+
+**离线应急恢复卡（Emergency Kit）**
+- 设置中心「导入与导出」新增「离线应急恢复卡」，支持中英文一键打印（PDF / 纸质）与保存离线 HTML 文件
+- 严守零知识原则：绝不包含明文密码，仅预填 WebDAV 服务器地址（不含密码）、3 步恢复指引与主密码手写留白格
+
+### 🎨 优化
+
+- **关于弹窗与更新弹窗**：关于弹窗底部新增「官方网站」直达入口；应用内更新弹窗去掉「前往发布页」按钮右侧外链箭头图标
+- **发布说明排版**：GitHub Release 双语说明调整为「中文日志 → 中文提示 → 英文日志 → 英文提示」
+
+### 🔧 工程与安全
+
+- **前端按需拆包**：安全审计、密码生成器、浏览器扩展构建器与应急恢复卡改用 `React.lazy` 懒加载，主包体积由 `838 kB` 降至 `648 kB`
+- **依赖与 CI 升级**：修复 `semver` 中危依赖漏洞（生产依赖 `npm audit` 0 漏洞）；升级 GitHub Actions（`checkout@v5`、`setup-node@v6`、`upload-artifact@v7`、`download-artifact@v8`），消除 Node 20 弃用警告；清理鸿蒙工程冗余配置与 ArkTS 编译警告
+
+---
+
 ## v1.9.0 (2026-12-16)
 
 ### ✨ 新增

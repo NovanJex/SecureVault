@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from "react";
 import {
   Lock,
   KeyRound,
@@ -36,7 +36,8 @@ import {
   Chrome,
   Globe,
   FileKey,
-  DatabaseBackup
+  DatabaseBackup,
+  Printer
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -62,14 +63,12 @@ import { DeleteConfirmModal } from "./components/DeleteConfirmModal";
 import { ImportPasswordModal } from "./components/ImportPasswordModal";
 import { SplashScreen } from "./components/SplashScreen";
 import { CredentialDetail } from "./components/CredentialDetail";
-import { SecurityAudit } from "./components/SecurityAudit";
-import { PasswordGenerator } from "./components/PasswordGenerator";
-import { BrowserExtensionHub } from "./components/BrowserExtensionHub";
 import { BrowserImportPreview } from "./components/BrowserImportPreview";
 import { DatePicker } from "./components/DatePicker";
 import UpdateModal, { type UpdatePhase } from "./components/UpdateModal";
 import UpToDateModal from "./components/UpToDateModal";
 import WebDavCard from "./components/WebDavCard";
+import WebDavConflictModal from "./components/WebDavConflictModal";
 import LocalBackupCard from "./components/LocalBackupCard";
 import AboutModal from "./components/AboutModal";
 import { useWebDavSync } from "./hooks/useWebDavSync";
@@ -77,7 +76,19 @@ import { importBrowserFile, checkDuplicates, type ImportResult } from "./utils/b
 import { convertKdbxPayload } from "./utils/kdbxImport";
 import { extractOtpSecret } from "./utils/otp";
 import { isExpired, daysUntilExpiry } from "./utils/dateUtils";
+import { getModKeyLabel, isEditableTarget, isMacPlatform, resolveDesktopShortcut } from "./utils/shortcuts";
 import { t, tf, localizeError, isZh } from "./i18n";
+
+const SecurityAudit = lazy(() =>
+  import("./components/SecurityAudit").then((m) => ({ default: m.SecurityAudit }))
+);
+const PasswordGenerator = lazy(() =>
+  import("./components/PasswordGenerator").then((m) => ({ default: m.PasswordGenerator }))
+);
+const BrowserExtensionHub = lazy(() =>
+  import("./components/BrowserExtensionHub").then((m) => ({ default: m.BrowserExtensionHub }))
+);
+const EmergencyKitModal = lazy(() => import("./components/EmergencyKitModal"));
 
 /** 全局 Toast 语义类型 */
 export type ToastType = "success" | "warning" | "error";
@@ -87,10 +98,11 @@ export default function App() {
   const {
     isLocked, vaultLoaded, isFirstTime,
     isDeriving, derivationProgress, unlockError,
-    vaultItems, folders, autoLockTimeout,
+    vaultItems, folders, autoLockTimeout, tombstones,
     selectedKdf, setSelectedKdf,
     createMasterPassword, unlockVault, lockVault, flushSave, forceResetVault, changeMasterPassword,
     setVaultItems, setFolders, setAutoLockTimeout, setUnlockError,
+    recordTombstones, applyMergedVaultPayload,
     masterKey, vaultSalt,
     exportData, importData,
   } = useVault();
@@ -132,6 +144,13 @@ export default function App() {
   const [clearHistoryConfirm, setClearHistoryConfirm] = useState(false);
   // 关于弹窗
   const [aboutOpen, setAboutOpen] = useState(false);
+  // 离线应急恢复卡弹窗
+  const [emergencyKitOpen, setEmergencyKitOpen] = useState(false);
+  // 键盘方向键列表高亮索引
+  const [focusedListIndex, setFocusedListIndex] = useState(-1);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const isMac = useMemo(() => isMacPlatform(), []);
+  const modKeyLabel = getModKeyLabel(isMac);
   const [isFormFolderDropdownOpen, setIsFormFolderDropdownOpen] = useState(false);
   const [formUsername, setFormUsername] = useState("");
   const [formPassword, setFormPassword] = useState("");
@@ -437,13 +456,16 @@ export default function App() {
     };
   }, []);
 
-  // WebDAV 同步服务（自动同步、手动操作、全局冲突状态）
+  // WebDAV 同步服务（自动同步、手动操作、全局冲突状态与条目级智能合并）
   const webdav = useWebDavSync({
     masterKey,
+    vaultSalt,
     isLocked,
     vaultItems,
     folders,
+    tombstones,
     flushSave,
+    applyMergedVaultPayload,
     showToast,
   });
 
@@ -585,6 +607,8 @@ export default function App() {
     setDeleteConfirm(null);
     setClearHistoryConfirm(false);
     setAboutOpen(false);
+    setEmergencyKitOpen(false);
+    setFocusedListIndex(-1);
     setUpToDateModalOpen(false);
     setUpdateModalOpen(false);
     webdav.dismissConflict();
@@ -776,7 +800,7 @@ export default function App() {
         })(),
         expiresAt: formExpiresAt || undefined,
         strength: calculatedStr,
-        updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
+        updatedAt: new Date().toISOString(),
         isFavorite: false,
         ignoreSecurityWarning: false
       };
@@ -816,7 +840,7 @@ export default function App() {
             })(),
             expiresAt: formExpiresAt || undefined,
             strength: calculatedStr,
-            updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16)
+            updatedAt: new Date().toISOString()
           };
         }
         return item;
@@ -842,7 +866,8 @@ export default function App() {
 
   /** 回收站内：恢复条目 */
   const handleRestoreItem = (id: string) => {
-    setVaultItems(prev => prev.map(item => item.id === id ? { ...item, deletedAt: undefined } : item));
+    const now = new Date().toISOString();
+    setVaultItems(prev => prev.map(item => item.id === id ? { ...item, deletedAt: undefined, updatedAt: now } : item));
     showToast(t("条目已恢复到保险箱"));
   };
 
@@ -850,14 +875,15 @@ export default function App() {
     if (!deleteConfirm) return;
     if (deleteConfirm.type === "item") {
       if (deleteConfirm.mode === "erase") {
-        // 彻底删除：真正从保险箱移除（仅回收站内可触发）
+        // 彻底删除：真正从保险箱移除并记录墓碑（防止多端 WebDAV 合并时被旧端复活）
         setVaultItems(prev => prev.filter(item => item.id !== deleteConfirm.id));
+        recordTombstones([deleteConfirm.id]);
         showToast(tf.itemDeleted(deleteConfirm.name));
       } else {
         // 软删除：移入回收站
         const now = new Date().toISOString();
         setVaultItems(prev => prev.map(item =>
-          item.id === deleteConfirm.id && !item.deletedAt ? { ...item, deletedAt: now } : item
+          item.id === deleteConfirm.id && !item.deletedAt ? { ...item, deletedAt: now, updatedAt: now } : item
         ));
         showToast(tf.itemTrashed(deleteConfirm.name));
       }
@@ -874,20 +900,22 @@ export default function App() {
   };
 
   const toggleFavorite = (id: string) => {
+    const now = new Date().toISOString();
     setVaultItems(prev => prev.map(item => {
       if (item.id === id) {
-        return { ...item, isFavorite: !item.isFavorite };
+        return { ...item, isFavorite: !item.isFavorite, updatedAt: now };
       }
       return item;
     }));
   };
 
   const toggleIgnoreWarning = (id: string) => {
+    const now = new Date().toISOString();
     setVaultItems(prev => prev.map(item => {
       if (item.id === id) {
         const newVal = !item.ignoreSecurityWarning;
         showToast(newVal ? t("已忽略该条目的密码安全诊断告警") : t("已恢复该条目的密码安全诊断告警"));
-        return { ...item, ignoreSecurityWarning: newVal };
+        return { ...item, ignoreSecurityWarning: newVal, updatedAt: now };
       }
       return item;
     }));
@@ -910,7 +938,7 @@ export default function App() {
             ? [{ password: item.password, changedAt: new Date().toISOString() }, ...(item.passwordHistory || [])].slice(0, 5)
             : item.passwordHistory,
           strength: "strong",
-          updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16)
+          updatedAt: new Date().toISOString()
         };
       }
       return item;
@@ -936,7 +964,7 @@ export default function App() {
         password: target.password,
         passwordHistory: newHist,
         strength: getStrength(target.password),
-        updatedAt: now.replace("T", " ").substring(0, 16),
+        updatedAt: now,
       };
     }));
     showToast(t("已恢复历史密码"));
@@ -1317,7 +1345,7 @@ export default function App() {
     if (isLocked) return;
     const anyExternalModalOpen =
       showImportPasswordModal || (showBrowserImport && !!browserImportResult) ||
-      !!deleteConfirm || aboutOpen || upToDateModalOpen || (updateModalOpen && !!updaterAvailable);
+      !!deleteConfirm || aboutOpen || emergencyKitOpen || upToDateModalOpen || (updateModalOpen && !!updaterAvailable);
     const anyInlineOpen =
       showFolderModal || showKdbxImportModal || showKdbxExportModal || clearHistoryConfirm || !!webdav.conflict;
     const anyNavigableView =
@@ -1360,9 +1388,13 @@ export default function App() {
     showFolderModal, showKdbxImportModal, showKdbxExportModal, clearHistoryConfirm, webdav,
     isKdbxImporting, isKdbxExporting,
     showImportPasswordModal, showBrowserImport, browserImportResult, deleteConfirm,
-    aboutOpen, upToDateModalOpen, updateModalOpen, updaterAvailable,
+    aboutOpen, emergencyKitOpen, upToDateModalOpen, updateModalOpen, updaterAvailable,
     isFormFolderDropdownOpen, isCreating, isEditing, selectedItemId,
   ]);
+
+  useEffect(() => {
+    setFocusedListIndex(-1);
+  }, [searchQuery, selectedFolder, selectedItemType]);
 
   const selectedItem = vaultItems.find(item => item.id === selectedItemId) || null;
 
@@ -1406,6 +1438,87 @@ export default function App() {
       return (b.lastUsedAt || b.updatedAt).localeCompare(a.lastUsedAt || a.updatedAt);
     });
   }, [vaultItems, selectedFolder, searchQuery, selectedItemType]);
+
+  // 跨平台桌面快捷键（macOS ⌘ / Win-Linux-HarmonyOS Ctrl）
+  useEffect(() => {
+    if (isLocked) return;
+    const anyModalOpen =
+      showImportPasswordModal || (showBrowserImport && !!browserImportResult) ||
+      !!deleteConfirm || aboutOpen || emergencyKitOpen || upToDateModalOpen ||
+      (updateModalOpen && !!updaterAvailable) || showFolderModal || showKdbxImportModal ||
+      showKdbxExportModal || clearHistoryConfirm || !!webdav.conflict;
+    const inNonListPanel =
+      selectedFolder === "audit" || selectedFolder === "generator" ||
+      selectedFolder === "settings" || selectedFolder === "extension";
+    const inFormView = isCreating || isEditing;
+    const inDetailView = !inNonListPanel && !inFormView && selectedItemId !== null;
+    const inListView = !inNonListPanel && !inFormView && selectedItemId === null;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const action = resolveDesktopShortcut(e, {
+        isMac,
+        isLocked,
+        anyModalOpen,
+        inDetailView,
+        inFormView,
+        inListView,
+        isEditable: isEditableTarget(e.target),
+        isSearchInput: e.target === searchInputRef.current,
+      });
+      if (!action) return;
+
+      if (action === "focus-search") {
+        e.preventDefault();
+        if (inNonListPanel) setSelectedFolder("all");
+        if (selectedItemId !== null) setSelectedItemId(null);
+        if (isCreating || isEditing) {
+          setIsCreating(false);
+          setIsEditing(false);
+        }
+        requestAnimationFrame(() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        });
+      } else if (action === "new-item") {
+        e.preventDefault();
+        handleStartCreate("login");
+      } else if (action === "lock-vault") {
+        e.preventDefault();
+        void handleLockVaultRef.current();
+      } else if (action === "copy-password") {
+        if (selectedItem?.password) {
+          e.preventDefault();
+          copyToClipboard(selectedItem.password, t("密码"), selectedItem.id);
+        }
+      } else if (action === "copy-username") {
+        if (selectedItem?.username) {
+          e.preventDefault();
+          copyToClipboard(selectedItem.username, t("账号"), selectedItem.id);
+        }
+      } else if (action === "list-next" && filteredItems.length > 0) {
+        e.preventDefault();
+        setFocusedListIndex((prev) => (prev + 1) % filteredItems.length);
+      } else if (action === "list-prev" && filteredItems.length > 0) {
+        e.preventDefault();
+        setFocusedListIndex((prev) => (prev <= 0 ? filteredItems.length - 1 : prev - 1));
+      } else if (action === "list-open" && filteredItems.length > 0) {
+        const targetIdx = focusedListIndex >= 0 ? focusedListIndex : (searchQuery.trim() ? 0 : -1);
+        if (targetIdx >= 0 && filteredItems[targetIdx] && !filteredItems[targetIdx].deletedAt) {
+          e.preventDefault();
+          handleSelectItem(filteredItems[targetIdx]);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    isMac, isLocked, showImportPasswordModal, showBrowserImport, browserImportResult,
+    deleteConfirm, aboutOpen, emergencyKitOpen, upToDateModalOpen, updateModalOpen,
+    updaterAvailable, showFolderModal, showKdbxImportModal, showKdbxExportModal,
+    clearHistoryConfirm, webdav.conflict, selectedFolder, isCreating, isEditing,
+    selectedItemId, selectedItem, filteredItems, focusedListIndex, searchQuery,
+  ]);
 
   // 审计统计来自 useSecurityAudit Hook (auditResult)
 
@@ -1834,19 +1947,24 @@ export default function App() {
                           <div className="relative w-full">
                             <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-slate-400" />
                             <input
+                              ref={searchInputRef}
                               type="text"
                               placeholder={t("搜索标题、账号、网址或分类...")}
                               value={searchQuery}
                               onChange={(e) => setSearchQuery(e.target.value)}
-                              className="w-full bg-white pl-10 pr-12 py-3 text-xs rounded-xl border border-slate-200/80 shadow-sm outline-none focus:border-blue-500 text-slate-800 transition-all focus:shadow-md"
+                              className="w-full bg-white pl-10 pr-16 py-3 text-xs rounded-xl border border-slate-200/80 shadow-sm outline-none focus:border-blue-500 text-slate-800 transition-all focus:shadow-md"
                             />
-                            {searchQuery && (
+                            {searchQuery ? (
                               <button
                                 onClick={() => setSearchQuery("")}
                                 className="absolute right-3.5 top-3 text-slate-400 hover:text-slate-600 text-xs font-bold font-sans cursor-pointer"
                               >
                                 {t("清除")}
                               </button>
+                            ) : (
+                              <kbd className="pointer-events-none select-none absolute right-3 top-2.5 px-1.5 py-0.5 rounded-md bg-slate-100 border border-slate-200/80 text-[10px] font-mono text-slate-400">
+                                {isMac ? `${modKeyLabel}K` : `${modKeyLabel}+K`}
+                              </kbd>
                             )}
                           </div>
                           </div>
@@ -1867,14 +1985,16 @@ export default function App() {
                             </div>
                           ) : (
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                              {filteredItems.map((item) => (
+                              {filteredItems.map((item, idx) => (
                                 <div
                                   key={item.id}
                                   onClick={() => { if (!item.deletedAt) handleSelectItem(item); }}
                                   className={`bg-white rounded-xl border p-4 text-left transition-all cursor-pointer shadow-sm relative group flex flex-col justify-between h-40 hover:-translate-y-0.5 hover:shadow-md ${
                                     selectedItemId === item.id 
                                       ? "border-blue-600 ring-1 ring-blue-600" 
-                                      : "border-slate-200/80 hover:border-slate-300"
+                                      : idx === focusedListIndex
+                                        ? "border-blue-400 ring-2 ring-blue-400/50"
+                                        : "border-slate-200/80 hover:border-slate-300"
                                   }${item.deletedAt ? " opacity-75" : ""}`}
                                 >
                                   <div>
@@ -2696,6 +2816,24 @@ export default function App() {
                                       <span>{t("选择密码文件")}</span>
                                     </button>
                                   </div>
+
+                                  {/* 行 4：离线应急恢复卡 */}
+                                  <div className="p-4 sm:px-5 flex flex-wrap items-center justify-between gap-4">
+                                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                                      <div className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                                        <ShieldAlert className="w-4 h-4" />
+                                      </div>
+                                      <div className="min-w-0">
+                                        <p className="text-xs font-bold text-slate-900">{t("离线应急恢复卡")}</p>
+                                        <p className="text-[11px] text-slate-500 mt-0.5">{t("生成可打印的纸质恢复卡（含恢复指引与主密码手写空白栏，不含任何明文密码）。")}</p>
+                                      </div>
+                                    </div>
+                                    <button type="button" onClick={() => setEmergencyKitOpen(true)}
+                                      className="shrink-0 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                                      <Printer className="w-3.5 h-3.5" />
+                                      <span>{t("生成恢复卡")}</span>
+                                    </button>
+                                  </div>
                                 </div>
                               </section>
 
@@ -2749,24 +2887,26 @@ export default function App() {
                           </div>
                         </div>
                       ) : selectedFolder === "audit" ? (
-                        <SecurityAudit
-                          isAuditScanning={isAuditScanning}
-                          hasAuditScanned={hasAuditScanned}
-                          totalCount={totalCount}
-                          weakCount={weakCount}
-                          reusedCount={reusedCount}
-                          compromisedCount={compromisedCount}
-                          expiredCount={activeItems.filter(i => isExpired(i.expiresAt)).length}
-                          oldCount={auditResult.oldCount}
-                          ignoredCount={ignoredCount}
-                          passMap={passMap}
-                          items={activeItems}
-                          onStartAudit={handleStartAudit}
-                          onFixItem={handleFixVulnerableItem}
-                          onToggleIgnore={toggleIgnoreWarning}
-                          onCopyPassword={(p) => copyToClipboard(p, t("密码"))}
-                          showToast={showToast}
-                        />
+                        <Suspense fallback={null}>
+                          <SecurityAudit
+                            isAuditScanning={isAuditScanning}
+                            hasAuditScanned={hasAuditScanned}
+                            totalCount={totalCount}
+                            weakCount={weakCount}
+                            reusedCount={reusedCount}
+                            compromisedCount={compromisedCount}
+                            expiredCount={activeItems.filter(i => isExpired(i.expiresAt)).length}
+                            oldCount={auditResult.oldCount}
+                            ignoredCount={ignoredCount}
+                            passMap={passMap}
+                            items={activeItems}
+                            onStartAudit={handleStartAudit}
+                            onFixItem={handleFixVulnerableItem}
+                            onToggleIgnore={toggleIgnoreWarning}
+                            onCopyPassword={(p) => copyToClipboard(p, t("密码"))}
+                            showToast={showToast}
+                          />
+                        </Suspense>
                       ) : selectedItem ? (
                         <CredentialDetail
                           item={selectedItem!}
@@ -2782,22 +2922,24 @@ export default function App() {
                           passMap={passMap}
                         />
                       ) : selectedFolder === "generator" ? (
-                        <PasswordGenerator
-                          genType={genType} setGenType={setGenType}
-                          genConfig={genConfig} setGenConfig={setGenConfig}
-                          passphraseWords={passphraseWords} setPassphraseWords={setPassphraseWords}
-                          passphraseSeparator={passphraseSeparator} setPassphraseSeparator={setPassphraseSeparator}
-                          passphraseCapitalize={passphraseCapitalize} setPassphraseCapitalize={setPassphraseCapitalize}
-                          passphraseAddNumber={passphraseAddNumber} setPassphraseAddNumber={setPassphraseAddNumber}
-                          generatedPass={generatedPass}
-                          generatorHistory={generatorHistory}
-                          onGenerate={generatePassword}
-                          onSaveToHistory={saveGeneratedToHistory}
-                          onClearHistory={() => setClearHistoryConfirm(true)}
-                          onCopy={copyToClipboard}
-                          calculateEntropy={calculateEntropy}
-                          calculatePassphraseEntropy={calculatePassphraseEntropy}
-                        />
+                        <Suspense fallback={null}>
+                          <PasswordGenerator
+                            genType={genType} setGenType={setGenType}
+                            genConfig={genConfig} setGenConfig={setGenConfig}
+                            passphraseWords={passphraseWords} setPassphraseWords={setPassphraseWords}
+                            passphraseSeparator={passphraseSeparator} setPassphraseSeparator={setPassphraseSeparator}
+                            passphraseCapitalize={passphraseCapitalize} setPassphraseCapitalize={setPassphraseCapitalize}
+                            passphraseAddNumber={passphraseAddNumber} setPassphraseAddNumber={setPassphraseAddNumber}
+                            generatedPass={generatedPass}
+                            generatorHistory={generatorHistory}
+                            onGenerate={generatePassword}
+                            onSaveToHistory={saveGeneratedToHistory}
+                            onClearHistory={() => setClearHistoryConfirm(true)}
+                            onCopy={copyToClipboard}
+                            calculateEntropy={calculateEntropy}
+                            calculatePassphraseEntropy={calculatePassphraseEntropy}
+                          />
+                        </Suspense>
                       ) : null}
 
                     </div>
@@ -2805,13 +2947,15 @@ export default function App() {
                     {/* EXTENSION PANEL: 独立 wrapper，无 flex-1，高度自适应 */}
                     {selectedFolder === "extension" ? (
                       <div className="flex flex-col bg-slate-50">
-                        <BrowserExtensionHub
-                          vaultItems={activeItems}
-                          getEncryptedPayload={exportData}
-                          selectedKdf={selectedKdf}
-                          onCopy={copyToClipboard}
-                          showToast={showToast}
-                        />
+                        <Suspense fallback={null}>
+                          <BrowserExtensionHub
+                            vaultItems={activeItems}
+                            getEncryptedPayload={exportData}
+                            selectedKdf={selectedKdf}
+                            onCopy={copyToClipboard}
+                            showToast={showToast}
+                          />
+                        </Suspense>
                       </div>
                     ) : null}
 
@@ -3149,39 +3293,29 @@ export default function App() {
         </div>
       )}
 
-      {/* WebDAV sync conflict modal (global: manual sync + auto-sync) */}
-      {!isLocked && webdav.conflict && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={webdav.dismissConflict}>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 text-left" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-sm font-black text-slate-800">{t("同步冲突")}</h3>
-            <p className="text-[11px] text-slate-500 mt-2 leading-relaxed">
-              {t("本地与服务器都有更新，请选择保留哪一份：")}
-            </p>
-            <div className="mt-4 space-y-2">
-              <button
-                type="button"
-                onClick={() => webdav.resolveConflict("upload")}
-                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2.5 rounded-lg transition-colors cursor-pointer"
-              >
-                {t("用本地覆盖服务器")}
-              </button>
-              <button
-                type="button"
-                onClick={() => webdav.resolveConflict("download")}
-                className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2.5 rounded-lg transition-colors cursor-pointer"
-              >
-                {t("用服务器覆盖本地")}
-              </button>
-              <button
-                type="button"
-                onClick={webdav.dismissConflict}
-                className="w-full text-[11px] font-medium text-slate-500 hover:text-slate-700 py-1.5 cursor-pointer"
-              >
-                {t("取消")}
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* WebDAV sync conflict modal (global: manual sync + auto-sync, per-item smart merge) */}
+      <WebDavConflictModal
+        open={!isLocked && webdav.conflict}
+        pendingMerge={webdav.pendingMerge}
+        busy={webdav.busy}
+        onResolveItems={webdav.resolveItemConflicts}
+        onFallbackResolve={webdav.resolveConflict}
+        onClose={webdav.dismissConflict}
+      />
+
+      {/* Offline Emergency Kit modal */}
+      {!isLocked && emergencyKitOpen && (
+        <Suspense fallback={null}>
+          <EmergencyKitModal
+            open={emergencyKitOpen}
+            onClose={() => setEmergencyKitOpen(false)}
+            version={appVersion}
+            kdf={selectedKdf}
+            itemCount={activeItems.length}
+            webdavUrl={webdav.form.url}
+            showToast={showToast}
+          />
+        </Suspense>
       )}
 
       {/* Up-to-date result modal */}

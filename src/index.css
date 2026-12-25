@@ -97,3 +97,36 @@ input::placeholder,
 textarea::placeholder {
   font-weight: 400;
 }
+
+/* 离线应急恢复卡打印样式：仅输出卡片内容，隐藏应用壳与弹窗操作栏 */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .emergency-kit-print-area,
+  .emergency-kit-print-area * {
+    visibility: visible;
+  }
+  .emergency-kit-overlay {
+    position: static !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+  }
+  .emergency-kit-dialog {
+    box-shadow: none !important;
+    border: none !important;
+    max-width: 100% !important;
+  }
+  .emergency-kit-print-area {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 16px !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

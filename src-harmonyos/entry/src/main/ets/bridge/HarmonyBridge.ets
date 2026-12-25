@@ -71,6 +71,9 @@ interface OkEnvelope {
 const DATA_DIR_COMMANDS: string[] = [
   'save_vault_file',
   'load_vault_file',
+  'save_vault_base_file',
+  'load_vault_base_file',
+  'clear_vault_base_file',
   'list_vault_backups',
   'restore_vault_backup',
   'webdav_upload'
@@ -111,13 +114,23 @@ function escapeJsStringLiteral(value: string): string {
 }
 
 function readAllBytesFromUri(uri: string): Uint8Array {
-  const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
+  let file: fileIo.File;
+  try {
+    file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
+  } catch (err) {
+    throw new Error(`ERR_IMPORT_READ: ${err instanceof Error ? err.message : String(err)}`);
+  }
   try {
     const chunks: Uint8Array[] = [];
     let totalLen = 0;
     const buf = new ArrayBuffer(65536);
     while (true) {
-      const readLen = fileIo.readSync(file.fd, buf);
+      let readLen = 0;
+      try {
+        readLen = fileIo.readSync(file.fd, buf);
+      } catch (err) {
+        throw new Error(`ERR_IMPORT_READ: ${err instanceof Error ? err.message : String(err)}`);
+      }
       if (readLen <= 0) {
         break;
       }
@@ -133,20 +146,37 @@ function readAllBytesFromUri(uri: string): Uint8Array {
     }
     return merged;
   } finally {
-    fileIo.closeSync(file);
+    try {
+      fileIo.closeSync(file);
+    } catch (_) {
+      // ignore close error
+    }
   }
 }
 
 function writeAllBytesToUri(uri: string, data: Uint8Array): void {
-  const file = fileIo.openSync(
-    uri,
-    fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC | fileIo.OpenMode.CREATE
-  );
+  let file: fileIo.File;
+  try {
+    file = fileIo.openSync(
+      uri,
+      fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC | fileIo.OpenMode.CREATE
+    );
+  } catch (err) {
+    throw new Error(`ERR_EXPORT_WRITE: ${err instanceof Error ? err.message : String(err)}`);
+  }
   try {
     const ab = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
-    fileIo.writeSync(file.fd, ab);
+    try {
+      fileIo.writeSync(file.fd, ab);
+    } catch (err) {
+      throw new Error(`ERR_EXPORT_WRITE: ${err instanceof Error ? err.message : String(err)}`);
+    }
   } finally {
-    fileIo.closeSync(file);
+    try {
+      fileIo.closeSync(file);
+    } catch (_) {
+      // ignore close error
+    }
   }
 }
 
@@ -330,11 +360,15 @@ export class HarmonyBridgeHost {
     const payload = JSON.parse(payloadJson) as ClipboardPayload;
     const text = payload.text ?? '';
     const sysBoard = pasteboard.getSystemPasteboard();
-    if (text.length === 0) {
-      await sysBoard.clearData();
-    } else {
-      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
-      await sysBoard.setData(data);
+    try {
+      if (text.length === 0) {
+        await sysBoard.clearData();
+      } else {
+        const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+        await sysBoard.setData(data);
+      }
+    } catch (err) {
+      return makeErr(`ERR_CLIPBOARD: ${err instanceof Error ? err.message : String(err)}`);
     }
     return makeOk(null);
   }
@@ -384,7 +418,11 @@ export class HarmonyBridgeHost {
       entities: ['entity.system.browsable'],
       uri: url
     };
-    await this.context.startAbility(want);
+    try {
+      await this.context.startAbility(want);
+    } catch (err) {
+      return makeErr(`ERR_OPEN_URL: ${err instanceof Error ? err.message : String(err)}`);
+    }
     return makeOk(null);
   }
 
@@ -393,9 +431,9 @@ export class HarmonyBridgeHost {
       const info = bundleManager.getBundleInfoForSelfSync(
         bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT
       );
-      return makeOk(info.versionName || '1.8.5');
+      return makeOk(info.versionName || '0.0.0');
     } catch (_) {
-      return makeOk('1.8.5');
+      return makeOk('0.0.0');
     }
   }
 }

@@ -5,7 +5,7 @@
 <h1 align="center">SecureVault</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.9.0-blue.svg" alt="version" />
+  <img src="https://img.shields.io/badge/version-1.10.0-blue.svg" alt="version" />
   <img src="https://img.shields.io/badge/Tauri-v2-FFC131?logo=tauri" alt="Tauri" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React" />
   <img src="https://img.shields.io/badge/Rust-🦀-orange?logo=rust" alt="Rust" />
@@ -22,6 +22,8 @@
 </p>
 
 <p align="center">
+  🌐 <a href="https://novanjex.github.io/SecureVault/en/">Official Website &amp; Docs</a>
+  &nbsp;·&nbsp;
   📖 <a href="README.md">中文文档</a>
   &nbsp;·&nbsp;
   📱 <a href="https://github.com/NovanJex/SecureVault-Mobile">Mobile Repository</a>
@@ -119,6 +121,7 @@ Both apps share the same data format: enter the **same HTTPS WebDAV URL and the 
 - **TOTP 2FA codes** — built-in authenticator (Base32 secrets, 80-bit & Steam Guard compatible), one-click copy
 - **Custom fields & expiry reminders** — add custom fields to any item, with expiry reminders and expired markers
 - **Auto-lock** — configurable idle timeout, sensitive data wiped from memory on lock
+- **Desktop keyboard shortcuts** — adapts to macOS (`⌘`) and Windows / Linux / HarmonyOS PC (`Ctrl`): `⌘/Ctrl + K` search, `⌘/Ctrl + N` new item, `⌘/Ctrl + L` lock, `↑ / ↓ / Enter` list navigation, `⌘/Ctrl + Shift + C / U` copy password / username
 
 ### 🧬 Encryption & Backup
 
@@ -127,6 +130,7 @@ Both apps share the same data format: enter the **same HTTPS WebDAV URL and the 
 - **Smart import** — merge or overwrite strategies, automatic integrity verification
 - **External password import** — Chrome/Edge/Firefox/Safari/1Password/LastPass/Bitwarden CSV or JSON files
 - **KeePass interop** — one-click KDBX export/import, seamless migration with KeePass / KeePassXC ecosystem
+- **Offline Emergency Recovery Kit** — printable PDF / offline HTML recovery sheet with zero plaintext passwords, pre-filled WebDAV URL and recovery steps
 
 ### 🔍 Security Audit
 
@@ -150,7 +154,7 @@ Both apps share the same data format: enter the **same HTTPS WebDAV URL and the 
 - **Multi-language UI** — follows the system locale (Chinese, English fallback)
 - **In-app updates** (Windows / macOS) — checks at startup with a NEW badge, manual check in Settings, minisign verification, download/install and relaunch
 - **AppImage auto-update** — ships `.upd_info` + `.zsync` for AppImageUpdate
-- **Encrypted WebDAV sync** — built-in WebDAV client (Nutstore / NAS / Nextcloud); server URL auto-completion with a live file-path preview and an illustrated setup guide; only ciphertext is uploaded (zero-knowledge server), with auto-sync after unlock/save and 3-way conflict resolution
+- **Encrypted WebDAV sync & entry-level smart merge** — built-in WebDAV client (Nutstore / NAS / Nextcloud); uploads ciphertext only (zero-knowledge server), with 3-way/2-way entry-level merge, delete tombstones, per-entry conflict resolution, and automatic `passwordHistory` preservation
 - **Local auto backups** — keeps the 5 most recent backups on every save (at least 10 minutes apart), viewable and restorable from Settings
 - **Browser extension package** — one-click Manifest V3 extension ZIP with session unlock and an online simulator, plus copyable encrypted sync data
 - **Multilingual extension template** — generated browser extension follows the UI language (Chinese / English)
@@ -259,7 +263,7 @@ npm run tauri dev
 
 # TypeScript type check & unit tests
 npm run typecheck
-node --test src/utils/webdavSyncLogic.test.ts
+node --test src/utils/shortcuts.test.ts src/utils/webdavSyncLogic.test.ts
 
 # Rust core unit tests & Tauri check
 cargo test --lib --manifest-path src-core/Cargo.toml
@@ -280,6 +284,7 @@ Output bundles are written under `src-tauri/target/release/bundle/` per platform
 
 | Version | Date | Notes |
 | --- | --- | --- |
+| `v1.10.0` | 2026-12-25 | Added WebDAV entry-level smart merge (1:1 mobile alignment), cross-platform desktop keyboard shortcuts, and Offline Emergency Recovery Kit; refined About/Update modals & bilingual release layout; frontend code-splitting & dependency security updates |
 | `v1.9.0` | 2026-12-16 | Added native HarmonyOS PC support and shared Rust core crate; memory zeroization, `0600` atomic writes, WebDAV sync safety, least-privilege capabilities, and browser import fixes |
 | `v1.8.5` | 2026-12-05 | Fixed About and other overlays remaining on the unlock screen after an auto-lock |
 | `v1.8.4` | 2026-12-05 | Escape navigation and input styling, splash icon alignment, docs/privacy wording fixes, dependency security updates |

@@ -1,6 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use securevault_core::{self as core, TotpResponse, VaultBackupInfo, WebDavDownload, WebDavStat};
+use securevault_core::{
+    self as core, ApplyResolutionsResult, MergeConflict, MergeResult, TotpResponse,
+    VaultBackupInfo, WebDavDownload, WebDavStat,
+};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
@@ -49,6 +53,49 @@ fn save_vault_file(app: AppHandle, ciphertext_b64: String) -> Result<(), String>
 fn load_vault_file(app: AppHandle) -> Result<String, String> {
     let dir = app_data_dir(&app)?;
     core::load_vault_file(&dir)
+}
+
+#[tauri::command]
+fn save_vault_base_file(app: AppHandle, ciphertext_b64: String) -> Result<(), String> {
+    let dir = app_data_dir(&app)?;
+    core::save_vault_base_file(&dir, &ciphertext_b64)
+}
+
+#[tauri::command]
+fn load_vault_base_file(app: AppHandle) -> Result<String, String> {
+    let dir = app_data_dir(&app)?;
+    core::load_vault_base_file(&dir)
+}
+
+#[tauri::command]
+fn clear_vault_base_file(app: AppHandle) -> Result<(), String> {
+    let dir = app_data_dir(&app)?;
+    core::clear_vault_base_file(&dir)
+}
+
+#[tauri::command]
+fn merge_vaults(
+    local_json: String,
+    remote_json: String,
+    base_json: Option<String>,
+    now_iso: Option<String>,
+) -> Result<MergeResult, String> {
+    core::merge_vaults(
+        &local_json,
+        &remote_json,
+        base_json.as_deref(),
+        now_iso.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn apply_merge_resolutions(
+    merged_json: String,
+    conflicts: Vec<MergeConflict>,
+    choices: HashMap<String, String>,
+    now_iso: Option<String>,
+) -> Result<ApplyResolutionsResult, String> {
+    core::apply_merge_resolutions(&merged_json, &conflicts, &choices, now_iso.as_deref())
 }
 
 #[tauri::command]
@@ -187,6 +234,11 @@ fn main() {
             decrypt_vault,
             save_vault_file,
             load_vault_file,
+            save_vault_base_file,
+            load_vault_base_file,
+            clear_vault_base_file,
+            merge_vaults,
+            apply_merge_resolutions,
             list_vault_backups,
             restore_vault_backup,
             webdav_test,

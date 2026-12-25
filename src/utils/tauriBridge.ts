@@ -37,6 +37,84 @@ export const loadSecureVaultFile = (): Promise<string> => {
   return invoke<string>('load_vault_file');
 };
 
+/** 保存 WebDAV 合并基线密文（vault.base.enc，与 vault.enc 同格式，零明文） */
+export const saveVaultBaseFile = (ciphertextB64: string): Promise<void> => {
+  return invoke<void>('save_vault_base_file', { ciphertextB64 });
+};
+
+/** 读取 WebDAV 合并基线密文，不存在时返回空字符串 */
+export const loadVaultBaseFile = (): Promise<string> => {
+  return invoke<string>('load_vault_base_file');
+};
+
+/** 清除 WebDAV 合并基线文件（断开同步时调用） */
+export const clearVaultBaseFile = (): Promise<void> => {
+  return invoke<void>('clear_vault_base_file');
+};
+
+// ============================================================
+// WebDAV 条目级智能合并（v1.10.0）
+// ============================================================
+
+export type ConflictKind =
+  | 'both_modified'
+  | 'local_deleted_remote_modified'
+  | 'remote_deleted_local_modified';
+
+export interface MergeConflict {
+  id: string;
+  kind: ConflictKind;
+  local: Record<string, unknown> | null;
+  remote: Record<string, unknown> | null;
+  changedFields: string[];
+}
+
+export interface MergeStats {
+  autoAddedFromRemote: number;
+  autoUpdatedFromRemote: number;
+  autoDeletedFromRemote: number;
+  localOnlyKept: number;
+  conflictCount: number;
+}
+
+export interface MergeResult {
+  mergedJson: string;
+  conflicts: MergeConflict[];
+  stats: MergeStats;
+}
+
+export interface ApplyResolutionsResult {
+  finalJson: string;
+}
+
+export const mergeVaults = (
+  localJson: string,
+  remoteJson: string,
+  baseJson?: string | null,
+  nowIso?: string | null
+): Promise<MergeResult> => {
+  return invoke<MergeResult>('merge_vaults', {
+    localJson,
+    remoteJson,
+    baseJson: baseJson ?? null,
+    nowIso: nowIso ?? null,
+  });
+};
+
+export const applyMergeResolutions = (
+  mergedJson: string,
+  conflicts: MergeConflict[],
+  choices: Record<string, 'local' | 'remote'>,
+  nowIso?: string | null
+): Promise<ApplyResolutionsResult> => {
+  return invoke<ApplyResolutionsResult>('apply_merge_resolutions', {
+    mergedJson,
+    conflicts,
+    choices,
+    nowIso: nowIso ?? null,
+  });
+};
+
 // ============================================================
 // 本地备份轮转（v1.8.0）
 // ============================================================

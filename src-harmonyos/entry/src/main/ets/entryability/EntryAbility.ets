@@ -20,14 +20,18 @@ export default class EntryAbility extends UIAbility {
   onWindowStageCreate(windowStage: window.WindowStage): void {
     hilog.info(DOMAIN, TAG, 'EntryAbility onWindowStageCreate');
 
-    windowStage.on('windowStageEvent', (eventType: window.WindowStageEventType) => {
-      if (
-        eventType === window.WindowStageEventType.INACTIVE ||
-        eventType === window.WindowStageEventType.HIDDEN
-      ) {
-        AppStorage.setOrCreate('windowInactiveTs', Date.now());
-      }
-    });
+    try {
+      windowStage.on('windowStageEvent', (eventType: window.WindowStageEventType) => {
+        if (
+          eventType === window.WindowStageEventType.INACTIVE ||
+          eventType === window.WindowStageEventType.HIDDEN
+        ) {
+          AppStorage.setOrCreate('windowInactiveTs', Date.now());
+        }
+      });
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'windowStageEvent listener skipped: %{public}s', JSON.stringify(err));
+    }
 
     try {
       const mainWin = windowStage.getMainWindowSync();

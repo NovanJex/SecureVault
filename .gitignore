@@ -10,6 +10,8 @@ src-core/target/
 src-harmonyos/.hvigor/
 src-harmonyos/.idea/
 src-harmonyos/.sign/
+src-harmonyos/.clang-tidy
+src-harmonyos/.clangd
 src-harmonyos/build/
 src-harmonyos/dist/
 src-harmonyos/oh_modules/

@@ -866,6 +866,7 @@ const EN: Record<string, string> = {
   "每次保存自动保留最近 5 份（间隔至少 10 分钟）。如果误删或改错数据，可随时从这里恢复。":
     "The latest 5 backups are kept automatically (at least 10 minutes apart). If you delete or change something by mistake, restore it here anytime.",
   "锁匣 · SecureVault": "SecureVault",
+  "官方网站": "Website",
   "开源仓库": "Source Repository",
   "无需注册登录，不收集个人数据": "No account or sign-in, no personal data collected",
   "本机加密保存与主密码保护须知": "How data is encrypted on this device and protected by your master password",
@@ -927,6 +928,61 @@ const EN: Record<string, string> = {
     "Remote vault uses a different salt (possibly reset or password changed on another device) and cannot be decrypted directly. Please align master passwords via backup.",
   "警告：密码强度极低，建议尽快更换为更复杂的随机密码。":
     "Warning: very weak password. Replace it with a stronger random password soon.",
+
+  // ---- v1.10.0 离线应急恢复卡与快捷键 ----
+  "离线应急恢复卡": "Offline Emergency Kit",
+  "生成可打印的纸质恢复卡（含恢复指引与主密码手写空白栏，不含任何明文密码）。":
+    "Generate a printable paper recovery kit with restore steps and blank handwriting fields (no plaintext passwords).",
+  "生成恢复卡": "Create Kit",
+  "SecureVault 离线应急恢复卡": "SecureVault Emergency Kit",
+  "建议打印后亲笔填写主密码，妥善存放在物理安全处":
+    "Print and handwrite your master password, then store it in a physically safe place",
+  "零明文导出": "Zero Plaintext",
+  "加密算法": "Encryption",
+  "WebDAV 同步地址（不含密码）": "WebDAV Sync URL (no password)",
+  "未配置（仅本地备份）": "Not configured (local backup only)",
+  "主密码（请打印后用笔手写，切勿截图或上传云端）":
+    "Master Password (handwrite after printing — never screenshot or upload)",
+  "WebDAV 应用专用密码（可选手写）": "WebDAV App Password (optional handwriting)",
+  "换机 / 灾备恢复步骤：": "Recovery Steps:",
+  "在新设备安装 SecureVault（Windows / macOS / Linux / HarmonyOS PC / 移动端）。":
+    "Install SecureVault on your new device (Windows / macOS / Linux / HarmonyOS PC / Mobile).",
+  "填写上方 WebDAV 地址与主密码即可云端拉取，或导入本地加密 .json / .kdbx 备份。":
+    "Enter the WebDAV URL and master password above to sync, or import a local encrypted .json / .kdbx backup.",
+  "使用上方主密码解锁即可恢复全部凭证与 TOTP 两步验证码。":
+    "Unlock with your master password above to restore all credentials and TOTP 2FA codes.",
+  "所有数据仅在本机生成，不联网": "Generated locally on this device — completely offline",
+  "保存离线 HTML": "Save Offline HTML",
+  "打印 / 存为 PDF": "Print / Save PDF",
+  "应急恢复卡已保存": "Emergency Kit saved",
+  "保存应急恢复卡失败": "Failed to save Emergency Kit",
+
+  // ---- v1.10.0 WebDAV 条目级智能合并 ----
+  "同步冲突 · 逐条裁决": "Sync Conflicts · Resolve by Item",
+  "被覆盖的密码会自动保存到历史密码中，不会丢失": "Overwritten passwords are automatically saved to Password History and will not be lost.",
+  "全部保留本机": "Keep All Local",
+  "全部使用云端": "Use All Cloud",
+  "保留本机": "Keep Local",
+  "使用云端": "Use Cloud",
+  "保留本机删除": "Keep Local Delete",
+  "使用云端删除": "Use Cloud Delete",
+  "确认合并并同步": "Apply Merge & Sync",
+  "正在合并同步...": "Merging & Syncing...",
+  "双端修改": "Modified on Both",
+  "本机已删 · 云端有改": "Deleted Locally · Edited on Cloud",
+  "云端已删 · 本机有改": "Deleted on Cloud · Edited Locally",
+  "本机版本": "This Device",
+  "云端版本": "Cloud Version",
+  "（已删除）": "(Deleted)",
+  "（空）": "(Empty)",
+  "冲突已解决并完成同步": "Conflicts resolved and synced",
+  "已从服务器同步最新数据": "Synced latest data from server",
+  "网址": "URL",
+  "到期日": "Expiry Date",
+  "两步验证": "2FA Secret",
+  "回收站状态": "Trash Status",
+  "收藏状态": "Favorite",
+  "高级覆盖选项": "Advanced overwrite options",
 
 };
 
@@ -1015,7 +1071,28 @@ export const tf = {
   expiredOn: (date: string) => isZh ? `${date} 已过期` : `Expired ${date}`,
   /** 凭证详情页脚 */
   uuidFolder: (id: string, folder: string) => isZh ? `UUID: ${id} · 归属分类: ${folder}` : `UUID: ${id} · Folder: ${folder}`,
-  lastModified: (ts: string) => isZh ? `最近修改：${ts}` : `Last modified: ${ts}`,
+  lastModified: (ts: string) => {
+    const clean = ts && ts.includes("T") ? ts.replace("T", " ").replace(/\.\d+Z?$/, "").replace(/Z$/, "").substring(0, 16) : ts;
+    return isZh ? `最近修改：${clean}` : `Last modified: ${clean}`;
+  },
+  mergeAutoSuccess: (added: number, updated: number, deleted: number) => {
+    const parts: string[] = [];
+    if (added > 0) parts.push(isZh ? `新增 ${added}` : `+${added}`);
+    if (updated > 0) parts.push(isZh ? `更新 ${updated}` : `~${updated}`);
+    if (deleted > 0) parts.push(isZh ? `移除 ${deleted}` : `-${deleted}`);
+    if (parts.length === 0) return isZh ? "已自动无损合并并同步" : "Merged and synced automatically";
+    return isZh ? `已自动无损合并（${parts.join("、")}）` : `Auto-merged (${parts.join(", ")})`;
+  },
+  conflictSummary: (conflictCount: number, autoCount: number) => {
+    if (autoCount > 0) {
+      return isZh
+        ? `已自动无损合并 ${autoCount} 项变更，另有 ${conflictCount} 项存在冲突需要确认：`
+        : `${autoCount} changes auto-merged. Please resolve ${conflictCount} remaining conflict(s):`;
+    }
+    return isZh
+      ? `发现 ${conflictCount} 项存在双端冲突，请逐条选择保留版本：`
+      : `Found ${conflictCount} item conflict(s). Choose which version to keep:`;
+  },
   lwwClock: (id: string) => isZh ? `逻辑时钟（LWW-Element-Set）：V1_${id}` : `LWW-Element-Set: V1_${id}`,
   /** 审计 */
   weakReuseCount: (n: number) => isZh ? `弱密码/复用计: ${n} 项` : `Weak/reused: ${n}`,

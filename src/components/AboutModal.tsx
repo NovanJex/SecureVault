@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FC, ReactNode } from "react";
 import {
   FileText, Lock, Code, MessageCircle, AlertTriangle, ChevronRight,
-  X, Copy, Check,
+  X, Copy, Check, Globe,
 } from "lucide-react";
 import {
   platformWriteClipboard as writeText,
@@ -21,6 +21,7 @@ interface AboutModalProps {
 }
 
 const FEEDBACK_EMAIL = "NovanJex@gmail.com";
+const WEBSITE_URL = "https://novanjex.github.io/SecureVault/";
 const GITHUB_URL = "https://github.com/NovanJex/SecureVault";
 const ISSUES_URL = "https://github.com/NovanJex/SecureVault/issues";
 
@@ -349,18 +350,28 @@ export default function AboutModal({ open, onClose, version }: AboutModalProps) 
 
         {/* Footer（仅主视图） */}
         {view === "main" && (
-          <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3 shrink-0">
+          <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2 shrink-0">
             <span className="text-xs text-slate-400 font-mono">{t("版本")} v{version || "…"}</span>
-            <button
-              type="button"
-              onClick={() => openExternal(GITHUB_URL)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200/90 text-slate-700 hover:text-slate-900 text-xs font-semibold transition-colors cursor-pointer"
-            >
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.07 1.83 2.8 1.3 3.49 1 .1-.78.42-1.31.76-1.61-2.66-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.3-.54-1.52.12-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.66 1.66.24 2.88.12 3.18.77.84 1.23 1.91 1.23 3.22 0 4.61-2.8 5.63-5.48 5.92.43.37.81 1.1.81 2.22l-.01 3.29c0 .31.21.69.82.57A12 12 0 0 0 12 .3z" />
-              </svg>
-              <span>{t("开源仓库")}</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openExternal(WEBSITE_URL)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200/90 text-slate-700 hover:text-slate-900 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <Globe className="w-3.5 h-3.5 text-indigo-500" />
+                <span>{t("官方网站")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openExternal(GITHUB_URL)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200/90 text-slate-700 hover:text-slate-900 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.07 1.83 2.8 1.3 3.49 1 .1-.78.42-1.31.76-1.61-2.66-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.3-.54-1.52.12-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.66 1.66.24 2.88.12 3.18.77.84 1.23 1.91 1.23 3.22 0 4.61-2.8 5.63-5.48 5.92.43.37.81 1.1.81 2.22l-.01 3.29c0 .31.21.69.82.57A12 12 0 0 0 12 .3z" />
+                </svg>
+                <span>{t("开源仓库")}</span>
+              </button>
+            </div>
           </div>
         )}
       </div>

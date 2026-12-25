@@ -5,7 +5,7 @@
 <h1 align="center">锁匣 · SecureVault</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.9.0-blue.svg" alt="version" />
+  <img src="https://img.shields.io/badge/version-1.10.0-blue.svg" alt="version" />
   <img src="https://img.shields.io/badge/Tauri-v2-FFC131?logo=tauri" alt="Tauri" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React" />
   <img src="https://img.shields.io/badge/Rust-🦀-orange?logo=rust" alt="Rust" />
@@ -22,6 +22,8 @@
 </p>
 
 <p align="center">
+  🌐 <a href="https://novanjex.github.io/SecureVault/">官方网站与文档</a>
+  &nbsp;·&nbsp;
   📖 <a href="README_EN.md">English Documentation</a>
   &nbsp;·&nbsp;
   📱 <a href="https://github.com/NovanJex/SecureVault-Mobile">移动端仓库</a>
@@ -119,6 +121,7 @@
 - **TOTP 两步验证码** — 内置动态验证码（Base32 密钥，兼容 80-bit 及 Steam Guard），一键复制
 - **自定义字段与到期提醒** — 每条凭证可添加自定义字段，支持到期日提醒与过期标记
 - **自动锁定** — 可配置空闲超时，锁定时从内存中擦除密钥和解密数据
+- **桌面键盘快捷键** — 自动适配 macOS（`⌘`）与 Windows / Linux / 鸿蒙 PC（`Ctrl`）：`⌘/Ctrl + K` 搜索、`⌘/Ctrl + N` 新建、`⌘/Ctrl + L` 锁定、列表 `↑ / ↓ / Enter` 导航、详情页 `⌘/Ctrl + Shift + C / U` 快捷复制密码与账号
 
 ### 🧬 加密与备份
 
@@ -127,6 +130,7 @@
 - **智能导入** — 合并或覆盖策略，自动完整性验证
 - **外部密码导入** — 支持 Chrome/Edge/Firefox/Safari/1Password/LastPass/Bitwarden 的 CSV 或 JSON 文件
 - **KeePass 互操作** — 一键导出/导入 KDBX 标准数据库，与 KeePass / KeePassXC 生态无缝迁移
+- **离线应急恢复卡（Emergency Kit）** — 一键打印 PDF / 导出离线 HTML 恢复卡，不含任何明文密码，预填 WebDAV 地址与恢复指引
 
 ### 🔍 安全审计
 
@@ -150,7 +154,7 @@
 - **多语言界面** — 跟随系统语言自动切换（中文环境中文，其余英文）
 - **应用内在线更新**（Windows / macOS）— 启动时自动检查并显示 NEW 徽标，设置页可手动检查；minisign 签名校验、下载安装并自动重启
 - **AppImage 自动更新** — 内置更新信息（`.upd_info` + `.zsync`），支持 AppImageUpdate 增量更新
-- **WebDAV 加密同步** — 内置 WebDAV 客户端（坚果云 / NAS / Nextcloud）；服务地址自动补全并实时预览实际同步文件，内置图文指引；仅上传密文（服务端零知识），支持解锁 / 保存后自动同步与冲突三选一
+- **WebDAV 加密同步与条目级智能合并** — 内置 WebDAV 客户端（坚果云 / NAS / Nextcloud）；仅上传密文（服务端零知识），支持 3-way/2-way 条目级无损合并、墓碑防复活与逐条冲突裁决，被覆盖旧密码自动存入历史密码永不丢失
 - **本地自动备份** — 每次保存自动保留最近 5 份（间隔至少 10 分钟），设置页可查看并一键恢复
 - **浏览器扩展包** — 一键生成 Manifest V3 扩展 ZIP，内置免输入解锁与在线模拟器，可复制扩展同步密文
 - **多语言扩展模板** — 生成的浏览器扩展包跟随界面语言（中 / 英）
@@ -259,7 +263,7 @@ npm run tauri dev
 
 # 前端类型检查与单元测试
 npm run typecheck
-node --test src/utils/webdavSyncLogic.test.ts
+node --test src/utils/shortcuts.test.ts src/utils/webdavSyncLogic.test.ts
 
 # Rust 核心单元测试与桌面壳编译检查
 cargo test --lib --manifest-path src-core/Cargo.toml
@@ -280,6 +284,7 @@ npm run tauri build
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
+| `v1.10.0` | 2026-12-25 | 新增 WebDAV 条目级智能合并（与移动端 1:1 对齐）、跨平台桌面快捷键体系与离线应急恢复卡；优化更新/关于弹窗与 Release 双语排版；前端懒加载拆包与依赖安全升级 |
 | `v1.9.0` | 2026-12-16 | 新增原生鸿蒙 PC（HarmonyOS PC）支持与共享 Rust 核心库；内存零化、`0600` 原子写、WebDAV 同步保护、权限最小化及浏览器导入修复 |
 | `v1.8.5` | 2026-12-05 | 修复自动锁定后「关于」等弹窗残留在解锁页的问题 |
 | `v1.8.4` | 2026-12-05 | Esc 逐级返回与输入框视觉优化、启动页图标对齐、文档与隐私说明修正、依赖安全更新 |

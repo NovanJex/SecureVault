@@ -13,6 +13,9 @@ export interface VaultPayload {
   items: VaultItem[];
   folders: VaultFolder[];
   autoLockTimeout: number;
+  tombstones?: Record<string, string>;
+  /** 透传移动端等跨端顶层扩展字段（如 standaloneTotps），避免桌面端保存时丢弃 */
+  [key: string]: unknown;
 }
 
 // ============================================================
