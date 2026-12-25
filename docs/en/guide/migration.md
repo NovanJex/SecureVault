@@ -36,6 +36,9 @@ Under **Settings → Import & Export**, you have two safe export options:
 - **KeePass Format (`.kdbx`)**
   - Exports a standard `.kdbx` database keeping groups, 2FA codes, and custom fields.
   - Opens directly in KeePass, KeePassXC, or SecureVault Mobile anytime.
+- **Offline Emergency Recovery Kit**
+  - Under **Settings → Import & Export → Offline Emergency Recovery Kit**, print a paper/PDF recovery sheet or save an offline HTML copy in one click.
+  - Strictly zero-knowledge: never includes plaintext passwords—only your pre-filled WebDAV server URL (without password), 3-step recovery instructions, and handwritten blanks for your master password.
 
 ## Moving to a New Computer
 

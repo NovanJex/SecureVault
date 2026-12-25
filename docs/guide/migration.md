@@ -36,6 +36,9 @@ description: 从 Chrome、Edge、Firefox、Safari、1Password、LastPass、Bitwa
 - **KeePass 通用格式（`.kdbx`）**
   - 导出行业通用的 `.kdbx` 数据库，保留分组、两步验证码与自定义字段。
   - 可随时在 KeePass、KeePassXC 或移动端「锁匣」直接打开，无需担心未来更换软件。
+- **离线应急恢复卡（Emergency Kit）**
+  - 在「设置中心 → 导入与导出 → 离线应急恢复卡」中可一键打印纸质/PDF 恢复卡，或保存为离线 HTML 文件。
+  - 严守零知识原则：绝不包含任何明文密码，仅预填你的 WebDAV 服务器地址（不含密码）、3 步恢复指引和主密码手写留白格，方便妥善纸质存档防遗忘。
 
 ## 换新电脑怎么迁移数据？
 

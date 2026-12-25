@@ -52,5 +52,11 @@ SecureVault builds a local browser extension package right inside the app—no t
 ## Auto-Lock & Helpful Shortcuts
 
 - **Auto-lock & clipboard protection**: Configure an inactivity timeout (e.g., 5 or 15 minutes) under **Settings → Auto-Lock** to lock automatically and clear unlocked memory when you step away. Copied passwords are **cleared from the clipboard automatically after 15 seconds** (and immediately on lock), or click **Lock Vault** in the bottom-left corner anytime.
-- **`Esc` navigation**: Press `Esc` to step back cleanly—closing dialogs first, then exiting edit mode or returning to the list.
+- **Cross-platform keyboard shortcuts** (adapts to macOS `⌘` and Windows / Linux / HarmonyOS PC `Ctrl`):
+  - `⌘/Ctrl + K`: Focus top search bar
+  - `⌘/Ctrl + N`: Create a new entry
+  - `⌘/Ctrl + L`: Lock the vault immediately
+  - `↑ / ↓ / Enter`: Navigate the entry list and open details
+  - `⌘/Ctrl + Shift + C` / `U`: Copy password / username from the detail view
+  - `Esc`: Step back cleanly—closing dialogs first, then exiting edit mode or returning to the list
 - **Instant search**: Filter entries by title, username, website URL, or notes right from the top bar.

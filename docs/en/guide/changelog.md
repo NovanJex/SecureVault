@@ -6,6 +6,13 @@ description: Full release changelog for SecureVault Desktop from v1.0.0 to the l
 
 Full release timeline for **SecureVault Desktop**. The desktop app checks for updates on launch and lets you install new versions directly inside the app.
 
+## v1.10.0 (2026-12-25)
+
+- **WebDAV Entry-Level Smart Merge (1:1 Mobile Alignment)**: Disjoint edits across devices are merged automatically without data loss; only concurrent edits or delete-vs-edit conflicts on the same entry open a per-item diff dialog, with overwritten passwords preserved automatically in Password History and permanent deletes protected by tombstones.
+- **Cross-Platform Desktop Keyboard Shortcuts**: Automatically adapts to macOS (`⌘`) and Windows / Linux / HarmonyOS PC (`Ctrl`) with `⌘/Ctrl + K` search, `⌘/Ctrl + N` new item, `⌘/Ctrl + L` lock vault, arrow-key list navigation, and `⌘/Ctrl + Shift + C / U` quick copy.
+- **Offline Emergency Recovery Kit**: Added printable PDF and offline HTML recovery sheet generation under Settings → Import & Export with zero plaintext passwords, pre-filled WebDAV URL, and step-by-step recovery guidance.
+- **Polish, Performance & Security**: Added an Official Website link to the About dialog, refined the update dialog and bilingual release notes layout, lazy-loaded secondary views for a smaller bundle, and applied dependency security updates.
+
 ## v1.9.0 (2026-12-16)
 
 - **Native HarmonyOS PC support**: Added a native HarmonyOS PC desktop app sharing the exact same local encryption and vault format as Windows, macOS, and Linux.

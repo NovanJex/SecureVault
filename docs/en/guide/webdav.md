@@ -47,11 +47,11 @@ If you change your master password on one device and sync to WebDAV, other devic
 
 ## Handling Simultaneous Offline Edits
 
-If two devices edit the vault offline at the same time, SecureVault **never silently overwrites either copy**. Instead, it opens a conflict dialog letting you choose:
+If your desktop and mobile device (or multiple computers) edit the vault offline at the same time, SecureVault **never silently overwrites either copy**—it runs **entry-level smart merge**:
 
-- **Merge Changes (recommended in most cases)**: Keeps additions and updates from both devices.
-- **Keep Local**: Uploads your current device's vault as the latest version.
-- **Use Remote**: Downloads the cloud copy and replaces the local version.
+- **Different entries edited → Automatic lossless merge**: If you edited entry A on desktop and entry B on mobile, both changes are merged automatically and synced back; permanently deleted entries are tracked via tombstones so they never resurrect.
+- **Same entry edited on both sides → Per-item diff resolution**: Only genuinely conflicting entries trigger a side-by-side diff modal (with field highlights, password reveal toggle, and per-item or batch choices), and **any overwritten password is automatically saved to Password History** so nothing is ever lost.
+- **Advanced override**: Full-vault **Keep Local** / **Use Remote** fallbacks remain available under the conflict modal's advanced options when needed.
 
 ## Troubleshooting Common Errors
 
