@@ -1,5 +1,6 @@
 // UpToDateModal.tsx — 检查更新结果弹窗：已是最新版本
 // 与 UpdateModal 保持同一视觉语言（indigo/slate，圆角卡片，遮罩可点击关闭）
+import { useEffect } from "react";
 import { CheckCircle2, X } from "lucide-react";
 import { t } from "../i18n";
 
@@ -10,6 +11,15 @@ interface UpToDateModalProps {
 }
 
 export default function UpToDateModal({ open, currentVersion, onClose }: UpToDateModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.isComposing) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (

@@ -11,7 +11,7 @@ import {
   clearVault,
   type VaultPayload,
 } from "../utils/vaultStorage";
-import { encryptVault, decryptVault, computeSha256, getWebdavConfig, saveWebdavConfig } from "../utils/tauriBridge";
+import { encryptVault, decryptVault, computeSha256, getWebdavConfig, saveWebdavConfig, clearVaultBaseFile } from "../utils/tauriBridge";
 import { normalizeFolderName } from "../utils/vaultStorage";
 import { platformGetVersion as getVersion } from '../utils/platformBridge';
 import { t, localizeError } from '../i18n';
@@ -337,6 +337,7 @@ export function useVault(): UseVaultReturn {
     latestSaveArgsRef.current = null;
     extraRootFieldsRef.current = {};
     await clearVault();
+    await clearVaultBaseFile().catch(() => {});
     setVaultItems([]);
     setFolders([]);
     setTombstones({});
@@ -393,6 +394,9 @@ export function useVault(): UseVaultReturn {
         console.error("修改主密码后重新加密 WebDAV 凭据失败:", err);
       }
     }
+
+    // 2.6 清理旧密钥加密的合并基准文件，避免换密后三方合并解密失败
+    await clearVaultBaseFile().catch(() => {});
 
     // 3. 原子性更新所有相关状态
     skipNextAutoSaveRef.current = true;
@@ -482,26 +486,33 @@ export function useVault(): UseVaultReturn {
       payload = JSON.parse(decrypted);
     }
 
-    const importedItems: VaultItem[] = Array.isArray(payload.vaultItems) ? payload.vaultItems : [];
-    const importedFolders: VaultFolder[] = Array.isArray(payload.folders) ? payload.folders : [];
+    const importedItems: VaultItem[] = (Array.isArray(payload.vaultItems) ? payload.vaultItems : [])
+      .map((i: VaultItem) => ({ ...i, folder: normalizeFolderName(i.folder) }));
+    const importedFolders: VaultFolder[] = (Array.isArray(payload.folders) ? payload.folders : [])
+      .filter((f: VaultFolder) => !!f?.name)
+      .map((f: VaultFolder) => ({ ...f, name: normalizeFolderName(f.name) }));
 
     if (strategy === "overwrite") {
       setVaultItems(importedItems);
       setFolders(importedFolders);
+      setTombstones({});
     } else {
+      // 合并导入（不覆盖现有凭证）：仅追加本地不存在的条目 ID
       const existingIds = new Set(vaultItems.map(i => i.id));
       const mergedItems = [...vaultItems];
       for (const item of importedItems) {
-        if (!item?.id) continue;
-        const idx = mergedItems.findIndex(m => m.id === item.id);
-        if (idx !== -1) { mergedItems[idx] = item; }
-        else { mergedItems.push(item); }
+        if (!item?.id || existingIds.has(item.id)) continue;
+        existingIds.add(item.id);
+        mergedItems.push(item);
       }
 
-      const existingNames = new Set(folders.map(f => f.name));
+      const existingNames = new Set(folders.map(f => normalizeFolderName(f.name)));
       const mergedFolders = [...folders];
       for (const f of importedFolders) {
-        if (f?.name && !existingNames.has(f.name)) mergedFolders.push(f);
+        if (f?.name && !existingNames.has(f.name)) {
+          existingNames.add(f.name);
+          mergedFolders.push(f);
+        }
       }
 
       setVaultItems(mergedItems);

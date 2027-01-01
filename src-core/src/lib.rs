@@ -243,7 +243,9 @@ pub fn clear_vault_base_file(data_dir: &Path) -> Result<(), String> {
 }
 
 pub fn write_export_file(path: &Path, content: &str) -> Result<(), String> {
-    fs::write(path, content).map_err(|e| format!("ERR_EXPORT_WRITE: {}", e))
+    fs::write(path, content).map_err(|e| format!("ERR_EXPORT_WRITE: {}", e))?;
+    restrict_file_permissions(path);
+    Ok(())
 }
 
 pub fn decode_text_bytes(bytes: &[u8]) -> String {
@@ -277,7 +279,9 @@ pub fn write_binary_file(path: &Path, data_b64: &str) -> Result<(), String> {
     let bytes = BASE64
         .decode(data_b64)
         .map_err(|e| format!("ERR_B64_DECODE: {}", e))?;
-    fs::write(path, &bytes).map_err(|e| format!("ERR_BIN_WRITE: {}", e))
+    fs::write(path, &bytes).map_err(|e| format!("ERR_BIN_WRITE: {}", e))?;
+    restrict_file_permissions(path);
+    Ok(())
 }
 
 // ============================================================
@@ -336,7 +340,7 @@ pub fn generate_totp(secret: &str) -> Result<TotpResponse, String> {
 
     let trimmed = secret.trim();
     let (is_steam, raw_secret) =
-        if trimmed.len() >= 8 && trimmed[..8].eq_ignore_ascii_case("steam://") {
+        if trimmed.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("steam://")) {
             (true, &trimmed[8..])
         } else {
             (false, trimmed)
@@ -373,12 +377,18 @@ pub fn generate_totp(secret: &str) -> Result<TotpResponse, String> {
 // ============================================================
 
 fn parse_iso_dt(s: &str) -> Option<chrono::NaiveDateTime> {
-    if s.is_empty() {
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
         return None;
     }
-    let core = if s.len() >= 19 { &s[..19] } else { s };
-    chrono::NaiveDateTime::parse_from_str(core, "%Y-%m-%dT%H:%M:%S")
-        .or_else(|_| chrono::NaiveDateTime::parse_from_str(core, "%Y-%m-%dT%H:%M"))
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(trimmed) {
+        return Some(dt.naive_utc());
+    }
+    let core: String = trimmed.chars().take(19).collect();
+    chrono::NaiveDateTime::parse_from_str(&core, "%Y-%m-%dT%H:%M:%S")
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(&core, "%Y-%m-%d %H:%M:%S"))
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(&core, "%Y-%m-%dT%H:%M"))
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(&core, "%Y-%m-%d %H:%M"))
         .ok()
 }
 
@@ -404,7 +414,8 @@ pub fn export_kdbx(path: &Path, items_json: &str, password: &str) -> Result<(), 
         version: DatabaseVersion::KDB4(1),
         kdf_config: KdfConfig::Argon2id {
             iterations: 4,
-            memory: 65_536,
+            // keepass::KdfConfig::Argon2id.memory 单位为字节（64 MiB）
+            memory: 64 * 1024 * 1024,
             parallelism: 4,
             version: default_version,
         },
@@ -563,27 +574,37 @@ pub fn export_kdbx(path: &Path, items_json: &str, password: &str) -> Result<(), 
             let raw_otp = get_str(item, "otpSecret");
             let trimmed_otp = raw_otp.trim();
             if !trimmed_otp.is_empty() {
-                let is_steam =
-                    trimmed_otp.len() >= 8 && trimmed_otp[..8].eq_ignore_ascii_case("steam://");
-                let otp_norm = normalize_totp_secret(if is_steam {
-                    &trimmed_otp[8..]
+                let otp_url = if trimmed_otp
+                    .get(..10)
+                    .is_some_and(|p| p.eq_ignore_ascii_case("otpauth://"))
+                {
+                    Some(trimmed_otp.to_string())
                 } else {
-                    trimmed_otp
-                });
-                if !otp_norm.is_empty() {
-                    let otp_url = if is_steam {
-                        format!(
+                    let is_steam = trimmed_otp
+                        .get(..8)
+                        .is_some_and(|p| p.eq_ignore_ascii_case("steam://"));
+                    let otp_norm = normalize_totp_secret(if is_steam {
+                        &trimmed_otp[8..]
+                    } else {
+                        trimmed_otp
+                    });
+                    if otp_norm.is_empty() {
+                        None
+                    } else if is_steam {
+                        Some(format!(
                             "otpauth://totp/{}?secret={}&digits=5&period=30&encoder=steam&issuer=Steam",
                             url_encode(&get_str(item, "title")),
                             otp_norm
-                        )
+                        ))
                     } else {
-                        format!(
+                        Some(format!(
                             "otpauth://totp/{}?secret={}&issuer=SecureVault",
                             url_encode(&get_str(item, "title")),
                             otp_norm
-                        )
-                    };
+                        ))
+                    }
+                };
+                if let Some(otp_url) = otp_url {
                     entry
                         .fields
                         .insert("otp".into(), Value::Protected(SecStr::from(otp_url)));
@@ -646,6 +667,7 @@ pub fn export_kdbx(path: &Path, items_json: &str, password: &str) -> Result<(), 
     let mut file = File::create(path).map_err(|e| format!("ERR_KDBX_CREATE: {}", e))?;
     db.save(&mut file, key)
         .map_err(|e| format!("ERR_KDBX_SAVE: {}", e))?;
+    restrict_file_permissions(path);
 
     Ok(())
 }
@@ -723,6 +745,7 @@ pub fn import_kdbx(path: &Path, password: &str) -> Result<String, String> {
 
             let mut pw_hist: Vec<serde_json::Value> = Vec::new();
             if let Some(h) = &entry.history {
+                // keepass::History::add_entry 按最新在前存储，正向遍历即可保留最新 5 条
                 for he in h.get_entries() {
                     let pw = get_field(&he.fields, "Password");
                     if pw.is_empty() {
@@ -814,10 +837,12 @@ fn backup_vault_if_due(data_dir: &Path, vault_path: &Path, force: bool) {
 
     let ts = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
     let dest = bdir.join(format!("vault-{}.enc", ts));
-    if fs::copy(vault_path, &dest).is_err() {
+    let Ok(bytes) = fs::read(vault_path) else {
+        return;
+    };
+    if atomic_write_bytes(&dest, &bytes).is_err() {
         return;
     }
-    restrict_file_permissions(&dest);
     prune_backups(&bdir);
 }
 
@@ -941,17 +966,38 @@ pub fn normalize_webdav_url(url: &str) -> Result<String, String> {
         return Ok(parsed.to_string());
     }
     let last_segment = path.rsplit('/').next().unwrap_or("");
-    if last_segment.is_empty() || !last_segment.contains('.') {
+    if last_segment.is_empty() || !last_segment.contains('.') || last_segment.contains('@') {
         parsed.set_path(&format!("{}/vault.enc", path));
     }
     Ok(parsed.to_string())
 }
 
-fn webdav_client() -> Result<reqwest::blocking::Client, String> {
-    reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(45))
-        .build()
-        .map_err(|e| format!("ERR_WEBDAV_CLIENT: {}", e))
+const WEBDAV_MAX_DOWNLOAD_BYTES: u64 = 50 * 1024 * 1024;
+
+fn webdav_client() -> Result<&'static reqwest::blocking::Client, String> {
+    static CLIENT: std::sync::OnceLock<Result<reqwest::blocking::Client, String>> =
+        std::sync::OnceLock::new();
+    let res = CLIENT.get_or_init(|| {
+        let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 {
+                return attempt.error("too many redirects");
+            }
+            let url = attempt.url();
+            let host = url.host_str().unwrap_or("");
+            let allowed = url.scheme() == "https"
+                || (url.scheme() == "http" && matches!(host, "localhost" | "127.0.0.1"));
+            if !allowed {
+                return attempt.error("blocked non-HTTPS redirect");
+            }
+            attempt.follow()
+        });
+        reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(45))
+            .redirect(redirect_policy)
+            .build()
+            .map_err(|e| format!("ERR_WEBDAV_CLIENT: {}", e))
+    });
+    res.as_ref().map_err(Clone::clone)
 }
 
 fn etag_of(headers: &reqwest::header::HeaderMap) -> Option<String> {
@@ -1034,6 +1080,7 @@ pub fn webdav_upload(
     }
     let content =
         fs::read_to_string(&vault_path).map_err(|e| format!("ERR_STORAGE_READ: {}", e))?;
+    let uploaded_size = content.len() as u64;
 
     let client = webdav_client()?;
     let resp = client
@@ -1047,16 +1094,27 @@ pub fn webdav_upload(
     if !(200..=299).contains(&code) {
         return Err(map_webdav_status(code, "上传"));
     }
-    let stat_resp = client
+    let put_etag = etag_of(resp.headers());
+    let put_last_mod = last_modified_of(resp.headers());
+    if let Ok(stat_resp) = client
         .head(&normalized)
         .basic_auth(username, Some(password))
         .send()
-        .map_err(|e| format!("ERR_WEBDAV_NET: {}", e))?;
+    {
+        if stat_resp.status().is_success() {
+            return Ok(WebDavStat {
+                exists: true,
+                size: stat_resp.content_length().unwrap_or(uploaded_size),
+                last_modified: last_modified_of(stat_resp.headers()).or(put_last_mod),
+                etag: etag_of(stat_resp.headers()).or(put_etag),
+            });
+        }
+    }
     Ok(WebDavStat {
         exists: true,
-        size: stat_resp.content_length().unwrap_or(0),
-        last_modified: last_modified_of(stat_resp.headers()),
-        etag: etag_of(stat_resp.headers()),
+        size: uploaded_size,
+        last_modified: put_last_mod,
+        etag: put_etag,
     })
 }
 
@@ -1075,13 +1133,26 @@ pub fn webdav_download(url: &str, username: &str, password: &str) -> Result<WebD
     if !(200..=299).contains(&code) {
         return Err(map_webdav_status(code, "下载"));
     }
+    if let Some(len) = resp.content_length() {
+        if len > WEBDAV_MAX_DOWNLOAD_BYTES {
+            return Err("ERR_WEBDAV_READ: 云端文件体积超过安全上限".to_string());
+        }
+    }
     let stat = WebDavStat {
         exists: true,
         size: resp.content_length().unwrap_or(0),
         last_modified: last_modified_of(resp.headers()),
         etag: etag_of(resp.headers()),
     };
-    let content = resp.text().map_err(|e| format!("ERR_WEBDAV_READ: {}", e))?;
+    let mut limited = resp.take(WEBDAV_MAX_DOWNLOAD_BYTES + 1);
+    let mut buf = Vec::new();
+    limited
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("ERR_WEBDAV_READ: {}", e))?;
+    if buf.len() as u64 > WEBDAV_MAX_DOWNLOAD_BYTES {
+        return Err("ERR_WEBDAV_READ: 云端文件体积超过安全上限".to_string());
+    }
+    let content = String::from_utf8(buf).map_err(|e| format!("ERR_WEBDAV_READ: {}", e))?;
     Ok(WebDavDownload { content, stat })
 }
 
@@ -1587,6 +1658,10 @@ mod tests {
             "https://dav.example.com/dav/SecureVault/vault.enc"
         );
         assert_eq!(
+            normalize_webdav_url("https://cloud.example.com/remote.php/dav/files/alice@example.com").unwrap(),
+            "https://cloud.example.com/remote.php/dav/files/alice@example.com/vault.enc"
+        );
+        assert_eq!(
             normalize_webdav_url("https://dav.example.com").unwrap(),
             "https://dav.example.com/vault.enc"
         );
@@ -1615,5 +1690,90 @@ mod tests {
         for (time, expected) in cases {
             assert_eq!(totp.generate(time), expected);
         }
+    }
+
+    #[test]
+    fn non_ascii_totp_and_iso_dt_do_not_panic() {
+        assert!(generate_totp("测试中文密钥123456").is_err());
+        assert!(parse_iso_dt("2026年12月31日 12:00:00").is_none());
+        assert!(parse_iso_dt("2026-12-31T12:00:00+08:00").is_some());
+    }
+
+    #[test]
+    fn kdbx_history_imports_newest_first() {
+        let tmp = std::env::temp_dir().join(format!(
+            "sv_kdbx_hist_{}.kdbx",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let payload = serde_json::json!({
+            "items": [{
+                "type": "login",
+                "title": "HistTest",
+                "folder": "默认",
+                "username": "u",
+                "password": "current-pw",
+                "passwordHistory": [
+                    { "password": "pw-5-newest", "changedAt": "2026-12-05T00:00:00Z" },
+                    { "password": "pw-4", "changedAt": "2026-12-04T00:00:00Z" },
+                    { "password": "pw-3", "changedAt": "2026-12-03T00:00:00Z" },
+                    { "password": "pw-2", "changedAt": "2026-12-02T00:00:00Z" },
+                    { "password": "pw-1-oldest", "changedAt": "2026-12-01T00:00:00Z" }
+                ]
+            }]
+        })
+        .to_string();
+        export_kdbx(&tmp, &payload, "test-pass").unwrap();
+        let imported = import_kdbx(&tmp, "test-pass").unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&imported).unwrap();
+        let hist = parsed["items"][0]["passwordHistory"].as_array().unwrap();
+        assert_eq!(hist.len(), 5);
+        assert_eq!(hist[0]["password"], "pw-5-newest");
+        assert_eq!(hist[4]["password"], "pw-1-oldest");
+        let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn kdbx_export_preserves_existing_otpauth_uri() {
+        let tmp = std::env::temp_dir().join(format!(
+            "sv_kdbx_otpauth_{}.kdbx",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let custom_uri = "otpauth://totp/Custom?secret=JBSWY3DPEHPK3PXP&algorithm=SHA256&digits=8&period=60";
+        let payload = serde_json::json!({
+            "items": [{
+                "type": "login",
+                "title": "CustomOTP",
+                "folder": "默认",
+                "username": "u",
+                "password": "p",
+                "otpSecret": custom_uri
+            }]
+        })
+        .to_string();
+        export_kdbx(&tmp, &payload, "test-pass").unwrap();
+        let mut f = fs::File::open(&tmp).unwrap();
+        let db = keepass::Database::open(&mut f, keepass::DatabaseKey::new().with_password("test-pass")).unwrap();
+        let mut exported_otp = String::new();
+        fn find_otp(group: &keepass::db::Group, out: &mut String) {
+            for node in &group.children {
+                match node {
+                    keepass::db::Node::Entry(e) => {
+                        if let Some(v) = e.get("otp") {
+                            *out = v.to_string();
+                        }
+                    }
+                    keepass::db::Node::Group(g) => find_otp(g, out),
+                }
+            }
+        }
+        find_otp(&db.root, &mut exported_otp);
+        assert_eq!(exported_otp, custom_uri);
+        let _ = fs::remove_file(&tmp);
     }
 }

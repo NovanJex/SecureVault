@@ -7,6 +7,7 @@ import {
   platformInvoke as invoke,
 } from "../utils/platformBridge";
 import { isZh, t, tf } from "../i18n";
+import { isExpired, daysUntilExpiry } from "../utils/dateUtils";
 import { KNOWN_COMPROMISED, calculateStrength, parseUpdatedAtMs } from "../hooks/useSecurityAudit";
 import type { ToastType } from "../App";
 
@@ -249,6 +250,30 @@ export const SecurityAudit: React.FC<SecurityAuditProps> = ({
                   })}
                 </AlertSection>
 
+                {/* Expired / Expiring soon */}
+                <AlertSection title={`${t("到期 / 即将到期凭证")} (${expiredCount})`} icon={<Clock className="w-4 h-4 text-amber-500" />} count={expiredCount}
+                  emptyMsg={t("✨ 所有设置了到期日的凭证均在有效期内。")}>
+                  {items.filter(i => i.expiresAt && (isExpired(i.expiresAt) || daysUntilExpiry(i.expiresAt) <= 30)).map(i => {
+                    const expired = isExpired(i.expiresAt!);
+                    const days = daysUntilExpiry(i.expiresAt!);
+                    return (
+                      <div key={i.id} className="bg-slate-50 border border-slate-200/80 p-3.5 rounded-xl flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1 text-left">
+                          <div className="flex items-center space-x-2 min-w-0">
+                            <span className="text-xs font-bold text-slate-800 truncate">{i.title}</span>
+                            <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${expired ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-700"}`}>
+                              {expired ? t("已过期") : t("即将到期")}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-500 mt-1 font-mono">
+                            {expired ? tf.expiredOn(i.expiresAt!) : tf.daysLeftLong(days)}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </AlertSection>
+
                 {/* Ignored */}
                 {ignoredCount > 0 && (
                   <div className="pt-4 border-t border-slate-200">
@@ -256,19 +281,29 @@ export const SecurityAudit: React.FC<SecurityAuditProps> = ({
                       <EyeOff className="w-4 h-4 text-slate-400" /><span>{tf.ignoredTitle(ignoredCount)}</span>
                     </h4>
                     <div className="space-y-2.5">
-                      {items.filter(i => i.ignoreSecurityWarning).map(i => (
+                      {items.filter(i => i.ignoreSecurityWarning).map(i => {
+                        const pw = i.password || "";
+                        const reason = pw && KNOWN_COMPROMISED.has(pw.toLowerCase())
+                          ? t("已知泄露密码")
+                          : pw && calculateStrength(pw) === "weak"
+                            ? t("高危弱密码")
+                            : pw && (passMap[pw] || 0) > 1
+                              ? t("交叉重复复用")
+                              : t("已忽略安全告警");
+                        return (
                         <div key={i.id} className="bg-slate-100/60 border border-slate-200/80 p-3.5 rounded-xl flex items-center justify-between gap-3 shadow-sm">
                           <div className="min-w-0 flex-1 text-left">
                             <div className="flex items-center space-x-2 min-w-0">
                               <span className="text-xs font-bold text-slate-700 truncate">{i.title}</span>
                               <span className="text-[9px] font-mono bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded font-bold shrink-0">{t("已忽略")}</span>
                             </div>
-                            <p className="text-[10px] text-slate-400 mt-1 font-mono">{tf.diagState(i.strength === "weak" ? t("高危弱密码") : t("交叉重复复用"))}</p>
+                            <p className="text-[10px] text-slate-400 mt-1 font-mono">{tf.diagState(reason)}</p>
                           </div>
                           <button type="button" onClick={() => onToggleIgnore(i.id)}
                             className="bg-white hover:bg-slate-50 text-slate-700 font-bold text-[10px] px-3 py-1.5 rounded-lg border border-slate-200 shadow-sm transition-all shrink-0 cursor-pointer font-sans">{t("恢复安全监控")}</button>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}

@@ -674,19 +674,17 @@ pub fn merge_vaults(
             }
             (Some(loc), None) => {
                 if has_base {
-                    if remote_tombstones.contains_key(&id) || base_opt.is_some() {
-                        if let Some(base_item) = base_opt {
-                            if !item_semantic_eq(loc, base_item) {
-                                conflicts.push(MergeConflict {
-                                    id: id.clone(),
-                                    kind: ConflictKind::RemoteDeletedLocalModified,
-                                    local: Some(loc.clone()),
-                                    remote: None,
-                                    changed_fields: compute_changed_fields(loc, base_item),
-                                });
-                                merged_items.push(loc.clone());
-                                continue;
-                            }
+                    if let Some(base_item) = base_opt {
+                        if !item_semantic_eq(loc, base_item) {
+                            conflicts.push(MergeConflict {
+                                id: id.clone(),
+                                kind: ConflictKind::RemoteDeletedLocalModified,
+                                local: Some(loc.clone()),
+                                remote: None,
+                                changed_fields: compute_changed_fields(loc, base_item),
+                            });
+                            merged_items.push(loc.clone());
+                            continue;
                         }
                         stats.auto_deleted_from_remote += 1;
                         let ts = remote_tombstones
@@ -694,6 +692,20 @@ pub fn merge_vaults(
                             .map(String::as_str)
                             .unwrap_or(&now);
                         upsert_tombstone(&mut merged_tombstones, &id, ts);
+                    } else if let Some(tomb_ts) = remote_tombstones.get(&id) {
+                        let tomb_ms = parse_ts_ms(tomb_ts).unwrap_or(i64::MIN);
+                        let loc_ms = loc
+                            .get("updatedAt")
+                            .and_then(Value::as_str)
+                            .and_then(parse_ts_ms)
+                            .unwrap_or(i64::MIN);
+                        if tomb_ms >= loc_ms {
+                            stats.auto_deleted_from_remote += 1;
+                            upsert_tombstone(&mut merged_tombstones, &id, tomb_ts);
+                        } else {
+                            merged_items.push(loc.clone());
+                            stats.local_only_kept += 1;
+                        }
                     } else {
                         merged_items.push(loc.clone());
                         stats.local_only_kept += 1;
@@ -719,24 +731,35 @@ pub fn merge_vaults(
             }
             (None, Some(rem)) => {
                 if has_base {
-                    if local_tombstones.contains_key(&id) || base_opt.is_some() {
-                        if let Some(base_item) = base_opt {
-                            if !item_semantic_eq(rem, base_item) {
-                                conflicts.push(MergeConflict {
-                                    id: id.clone(),
-                                    kind: ConflictKind::LocalDeletedRemoteModified,
-                                    local: None,
-                                    remote: Some(rem.clone()),
-                                    changed_fields: compute_changed_fields(rem, base_item),
-                                });
-                                continue;
-                            }
+                    if let Some(base_item) = base_opt {
+                        if !item_semantic_eq(rem, base_item) {
+                            conflicts.push(MergeConflict {
+                                id: id.clone(),
+                                kind: ConflictKind::LocalDeletedRemoteModified,
+                                local: None,
+                                remote: Some(rem.clone()),
+                                changed_fields: compute_changed_fields(rem, base_item),
+                            });
+                            continue;
                         }
                         let ts = local_tombstones
                             .get(&id)
                             .map(String::as_str)
                             .unwrap_or(&now);
                         upsert_tombstone(&mut merged_tombstones, &id, ts);
+                    } else if let Some(tomb_ts) = local_tombstones.get(&id) {
+                        let tomb_ms = parse_ts_ms(tomb_ts).unwrap_or(i64::MIN);
+                        let rem_ms = rem
+                            .get("updatedAt")
+                            .and_then(Value::as_str)
+                            .and_then(parse_ts_ms)
+                            .unwrap_or(i64::MIN);
+                        if tomb_ms >= rem_ms {
+                            upsert_tombstone(&mut merged_tombstones, &id, tomb_ts);
+                        } else {
+                            merged_items.push(rem.clone());
+                            stats.auto_added_from_remote += 1;
+                        }
                     } else {
                         merged_items.push(rem.clone());
                         stats.auto_added_from_remote += 1;
@@ -875,6 +898,15 @@ pub fn apply_merge_resolutions(
             Some(win_val) => {
                 let mut resolved = win_val.clone();
                 if let (Some(res_obj), Some(lose_val)) = (resolved.as_object_mut(), loser) {
+                    // 保留败方独有的未知扩展字段（如移动端附加字段），不因冲突裁决丢失
+                    if let Some(lose_obj) = lose_val.as_object() {
+                        for (k, v) in lose_obj {
+                            if !res_obj.contains_key(k) {
+                                res_obj.insert(k.clone(), v.clone());
+                            }
+                        }
+                    }
+
                     let win_pw = win_val
                         .get("password")
                         .and_then(Value::as_str)
@@ -929,7 +961,31 @@ pub fn apply_merge_resolutions(
         }
     }
 
+    // 确保冲突裁决保留下来的条目所引用文件夹存在于 folders 列表中
+    let mut folders: Vec<Value> = root_obj
+        .get("folders")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut existing_folders: HashSet<String> = folders
+        .iter()
+        .filter_map(|f| f.get("name").and_then(Value::as_str))
+        .map(normalize_folder_name)
+        .collect();
+    for item in &items {
+        let raw_folder = item.get("folder").and_then(Value::as_str).unwrap_or("");
+        let norm = normalize_folder_name(raw_folder);
+        if norm != "默认" && existing_folders.insert(norm.clone()) {
+            folders.push(serde_json::json!({
+                "id": format!("folder-{}", crate::compute_sha256(&norm)[..12].to_string()),
+                "name": norm,
+                "icon": "folder"
+            }));
+        }
+    }
+
     root_obj.insert("items".to_string(), Value::Array(items));
+    root_obj.insert("folders".to_string(), Value::Array(folders));
     if !tombstones.is_empty() || root_obj.contains_key("tombstones") {
         root_obj.insert("tombstones".to_string(), Value::Object(tombstones));
     }
@@ -1298,5 +1354,54 @@ mod tests {
         assert_eq!(merged["mobileFutureKey"], "hello");
         assert_eq!(merged["standaloneTotps"].as_array().unwrap().len(), 1);
         assert_eq!(merged["standaloneTotps"][0]["id"], "t1");
+    }
+
+    #[test]
+    fn apply_resolutions_restores_folder_and_preserves_unknown_fields() {
+        let base = json!({
+            "items": [make_item("1", "Bank", "p0", "2026-12-25T00:00:00.000Z")],
+            "folders": [{ "id": "f1", "name": "Finance", "icon": "folder" }]
+        });
+        let mut loc_item = make_item("1", "Bank Local", "p_loc", "2026-12-25T01:00:00.000Z");
+        loc_item["folder"] = json!("默认");
+        let mut rem_item = make_item("1", "Bank Remote", "p_rem", "2026-12-25T02:00:00.000Z");
+        rem_item["folder"] = json!("Finance");
+        rem_item["mobileOnlyBadge"] = json!("vip");
+
+        let local = json!({ "items": [loc_item], "folders": [] });
+        let remote = json!({
+            "items": [rem_item],
+            "folders": [{ "id": "f1", "name": "Finance", "icon": "folder" }]
+        });
+
+        let res = merge_vaults(
+            &local.to_string(),
+            &remote.to_string(),
+            Some(&base.to_string()),
+            None,
+        )
+        .unwrap();
+        assert_eq!(res.conflicts.len(), 1);
+
+        // 选 local 时仍保留 remote 独有的未知字段
+        let mut choices_local = HashMap::new();
+        choices_local.insert("1".to_string(), "local".to_string());
+        let applied_loc =
+            apply_merge_resolutions(&res.merged_json, &res.conflicts, &choices_local, None)
+                .unwrap();
+        let val_loc: Value = serde_json::from_str(&applied_loc.final_json).unwrap();
+        assert_eq!(val_loc["items"][0]["mobileOnlyBadge"], "vip");
+
+        // 选 remote 时自动补回 Finance 文件夹
+        let mut choices_rem = HashMap::new();
+        choices_rem.insert("1".to_string(), "remote".to_string());
+        let applied_rem =
+            apply_merge_resolutions(&res.merged_json, &res.conflicts, &choices_rem, None).unwrap();
+        let val_rem: Value = serde_json::from_str(&applied_rem.final_json).unwrap();
+        assert!(val_rem["folders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["name"] == "Finance"));
     }
 }

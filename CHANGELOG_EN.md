@@ -4,6 +4,41 @@ English release notes. Only versions with English notes are listed here (startin
 
 ---
 
+## v1.10.1 (2027-01-01)
+
+> 🎊 **Happy New Year 2027!** Thank you to everyone using and supporting SecureVault. Wishing you a safe, smooth, and joyful year ahead—with your data always staying securely in your own hands.
+
+### 🔒 Security Hardening
+
+- **KDBX Export KDF Fix**: Corrected KeePass KDBX4 Argon2id memory parameter to a full 64 MiB (was 64 KiB due to byte-unit mismatch); restricted Unix permissions to `0600` on exported files and switched local auto-backups to atomic writes
+- **WebDAV Transport Protection**: Blocked `HTTPS → HTTP` redirect downgrades, reused a pooled HTTP client, and capped single download size at 50 MiB
+- **Lock & Sleep Protection**: Added wall-clock elapsed checks to auto-lock so waking from laptop sleep locks immediately; clearing vault lock state now wipes both generator mode histories and search input and blocks late async WebDAV writes
+- **HarmonyOS PC Shell Hardening**: Added matching CSP headers in ArkWeb, disabled `fileAccess`, blocked non-origin navigations, redacted console logs, prevented sandbox path overrides, and zeroed sensitive C++ NAPI buffers with status checks
+- **Browser Extension**: Removed plaintext `data-pass` attributes from popup DOM, dropped unused `scripting` permission, and added Enter-to-unlock
+
+### 🔧 Fixed
+
+- **Crash Prevention**: Fixed UTF-8 byte-slicing panics on non-ASCII inputs in `generate_totp`, `export_kdbx`, and timestamp parsing
+- **WebDAV Sync & Smart Merge**:
+  - Fixed offline unlock failures disabling auto-upload for the rest of the session and offline edits not uploading on reconnect
+  - Fixed WebDAV URLs ending with an email segment (e.g. Nextcloud `/files/user@example.com`) failing to append `/vault.enc`
+  - Fixed post-upload `HEAD` ignoring HTTP error status, stale `vault.base.enc` after master password change/reset, and fallback conflict dialog dismissing before completion
+  - Restored orphaned folders and preserved unknown fields from the losing side during conflict resolution; refined 3-way tombstone edge cases
+- **Import / Export**:
+  - Excluded Recycle Bin items from KDBX export and preserved existing full `otpauth://` URIs (including custom algorithm/digits/period)
+  - Fixed JSON merge import overwriting existing matching IDs, cleared stale tombstones on overwrite import, normalized folders, and stopped swallowing SHA-256 integrity errors
+  - Improved browser import: distinguish Safari vs 1Password via `OTPAuth`, strip duplicate suffix on merge, stop marking passwordless non-login items as weak, and unify ISO timestamps for sorting
+- **Folders & Editing**: Updated item `updatedAt` on folder rename/delete, blocked reserved system folder names, normalized TOTP secrets with invalid-format warnings, and fixed password history edge cases
+
+### ✨ Improvements
+
+- **First-Time Vault Setup**: Added a "Confirm Master Password" field to prevent accidental typos on unrecoverable zero-knowledge setup
+- **Search & Shortcuts**: Extended search to cards, identities, and custom fields; added scroll-into-view for arrow-key list navigation, `Cmd/Ctrl+S` to save forms, and blocked `Cmd/Ctrl+K` from discarding active forms
+- **Detail, Audit & Modals**: Added an Expired / Expiring Soon list in Security Audit, fixed ignored-item labels, deduplicated sidebar audit badge counts, and expanded the offline compromised password list; hid copy/link buttons on empty fields, grouped 6-digit TOTP codes with 5-second warning styling, fixed password history reveal index shift; fixed truncated WebDAV URLs when printing Emergency Kit, added missing English conflict diff labels & `cardNumber` masking, unified `Escape`/busy modal guards, fixed short-window generator clipping, English SVG overflow, keyboard date clearing, and delete dialog punctuation
+- **Desktop Performance & Window**: Moved heavy Tauri disk/crypto/merge commands to `spawn_blocking` and enforced `860×600` minimum window dimensions
+
+---
+
 ## v1.10.0 (2026-12-25)
 
 ### ✨ Added

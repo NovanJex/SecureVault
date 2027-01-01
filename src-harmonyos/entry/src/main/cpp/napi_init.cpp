@@ -12,6 +12,16 @@ static std::string GetStringArg(napi_env env, napi_value val) {
   return out;
 }
 
+static void WipeString(std::string& s) {
+  if (!s.empty()) {
+    volatile char* p = &s[0];
+    for (size_t i = 0; i < s.size(); ++i) {
+      p[i] = 0;
+    }
+    s.clear();
+  }
+}
+
 static napi_value SvInvoke(napi_env env, napi_callback_info info) {
   size_t argc = 2;
   napi_value args[2] = {nullptr};
@@ -24,6 +34,7 @@ static napi_value SvInvoke(napi_env env, napi_callback_info info) {
   std::string cmd = GetStringArg(env, args[0]);
   std::string jsonArgs = GetStringArg(env, args[1]);
   char* raw = sv_invoke(cmd.c_str(), jsonArgs.c_str());
+  WipeString(jsonArgs);
   napi_value result;
   napi_create_string_utf8(env, raw ? raw : "{\"ok\":false,\"error\":\"ERR_NULL\"}", NAPI_AUTO_LENGTH, &result);
   if (raw) {
@@ -61,6 +72,8 @@ static void AsyncComplete(napi_env env, napi_status status, void* data) {
     napi_create_string_utf8(env, "{\"ok\":false,\"error\":\"ERR_ASYNC_WORK\"}", NAPI_AUTO_LENGTH, &result);
     napi_resolve_deferred(env, ctx->deferred, result);
   }
+  WipeString(ctx->jsonArgs);
+  WipeString(ctx->response);
   napi_delete_async_work(env, ctx->work);
   delete ctx;
 }
@@ -88,8 +101,26 @@ static napi_value SvInvokeAsync(napi_env env, napi_callback_info info) {
 
   napi_value workName = nullptr;
   napi_create_string_utf8(env, "SecureVaultCoreAsync", NAPI_AUTO_LENGTH, &workName);
-  napi_create_async_work(env, nullptr, workName, AsyncExecute, AsyncComplete, ctx, &ctx->work);
-  napi_queue_async_work(env, ctx->work);
+  napi_status createStatus =
+      napi_create_async_work(env, nullptr, workName, AsyncExecute, AsyncComplete, ctx, &ctx->work);
+  if (createStatus != napi_ok) {
+    WipeString(ctx->jsonArgs);
+    delete ctx;
+    napi_value errStr = nullptr;
+    napi_create_string_utf8(env, "{\"ok\":false,\"error\":\"ERR_ASYNC_WORK\"}", NAPI_AUTO_LENGTH, &errStr);
+    napi_resolve_deferred(env, deferred, errStr);
+    return promise;
+  }
+  napi_status queueStatus = napi_queue_async_work(env, ctx->work);
+  if (queueStatus != napi_ok) {
+    napi_delete_async_work(env, ctx->work);
+    WipeString(ctx->jsonArgs);
+    delete ctx;
+    napi_value errStr = nullptr;
+    napi_create_string_utf8(env, "{\"ok\":false,\"error\":\"ERR_ASYNC_WORK\"}", NAPI_AUTO_LENGTH, &errStr);
+    napi_resolve_deferred(env, deferred, errStr);
+    return promise;
+  }
 
   return promise;
 }

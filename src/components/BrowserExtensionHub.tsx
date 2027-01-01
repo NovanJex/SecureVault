@@ -81,6 +81,11 @@ export const BrowserExtensionHub: React.FC<BrowserExtensionHubProps> = ({
     setIsGeneratingZip(true);
     try {
       const payload = await getEncryptedPayload();
+      if (!payload) {
+        showToast(t("请先解锁保险箱后再生成扩展包"), "warning");
+        setIsGeneratingZip(false);
+        return;
+      }
       const blob = await generateExtensionZip(payload, appVersion, selectedKdf);
       const base64 = await blobToBase64(blob);
 
@@ -252,7 +257,14 @@ export const BrowserExtensionHub: React.FC<BrowserExtensionHubProps> = ({
                       <h4 className="text-xs font-bold text-slate-800">{t("解锁 SecureVault 保险箱")}</h4>
                       <p className="text-[10px] text-slate-400 mt-0.5">{t("在本机解密凭证数据")}</p>
                     </div>
-                    <div className="space-y-1.5 pt-1">
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!simMasterPass) { showToast(t("请输入模拟密码！"), "warning"); return; }
+                        setSimUnlocked(true);
+                      }}
+                      className="space-y-1.5 pt-1"
+                    >
                       <input
                         type="password"
                         value={simMasterPass}
@@ -261,15 +273,12 @@ export const BrowserExtensionHub: React.FC<BrowserExtensionHubProps> = ({
                         className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 placeholder-slate-400 outline-none focus:border-indigo-500 focus:bg-white"
                       />
                       <button
-                        onClick={() => {
-                          if (!simMasterPass) { showToast(t("请输入模拟密码！"), "warning"); return; }
-                          setSimUnlocked(true);
-                        }}
+                        type="submit"
                         className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-1.5 rounded-lg text-xs transition-colors cursor-pointer shadow-sm"
                       >
                         {t("解锁扩展保险箱")}
                       </button>
-                    </div>
+                    </form>
                   </div>
                 ) : (
                   <div className="space-y-2.5">

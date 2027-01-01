@@ -149,6 +149,8 @@ export default function App() {
   // 键盘方向键列表高亮索引
   const [focusedListIndex, setFocusedListIndex] = useState(-1);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const itemFormRef = useRef<HTMLFormElement | null>(null);
+  const focusedCardRef = useRef<HTMLDivElement | null>(null);
   const isMac = useMemo(() => isMacPlatform(), []);
   const modKeyLabel = getModKeyLabel(isMac);
   const [isFormFolderDropdownOpen, setIsFormFolderDropdownOpen] = useState(false);
@@ -270,11 +272,6 @@ export default function App() {
       if (finishTimer) clearTimeout(finishTimer);
     };
   }, []);
-
-  // 参数变更时重新生成密码
-  useEffect(() => {
-    generatePassword();
-  }, [genConfig, genType, passphraseWords, passphraseSeparator, passphraseCapitalize, passphraseAddNumber]);
 
   // 软件更新（Tauri updater）
   const [appVersion, setAppVersion] = useState<string>("");
@@ -401,35 +398,61 @@ export default function App() {
   // 持有最新 handleLockVault 引用，避免自动锁定定时器闭包陈旧
   const handleLockVaultRef = useRef<(silent?: boolean) => Promise<void>>(async () => {});
 
-  // 自动锁定超时计时器（高频事件 1s 节流）
+  // 自动锁定超时计时器（墙钟校验 + 高频事件 1s 节流，兼容合盖休眠后唤醒即锁）
   useEffect(() => {
     if (isLocked || autoLockTimeout === 0) return;
 
+    const timeoutMs = autoLockTimeout * 60 * 1000;
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
-    let lastReset = 0;
+    let lastActiveAt = Date.now();
+    let lockedByTimeout = false;
+
+    const triggerAutoLock = async () => {
+      if (lockedByTimeout) return;
+      lockedByTimeout = true;
+      if (timeoutId) clearTimeout(timeoutId);
+      await handleLockVaultRef.current(true);
+      showToast(t("由于长时间无操作，保险箱已自动安全锁定！"), "warning");
+    };
 
     const scheduleLock = () => {
       if (timeoutId) clearTimeout(timeoutId);
-      timeoutId = setTimeout(async () => {
-        await handleLockVaultRef.current(true);
-        showToast(t("由于长时间无操作，保险箱已自动安全锁定！"), "warning");
-      }, autoLockTimeout * 60 * 1000);
+      const remaining = Math.max(0, timeoutMs - (Date.now() - lastActiveAt));
+      timeoutId = setTimeout(() => {
+        void triggerAutoLock();
+      }, remaining);
+    };
+
+    const checkWallClock = () => {
+      if (Date.now() - lastActiveAt >= timeoutMs) {
+        void triggerAutoLock();
+      } else {
+        scheduleLock();
+      }
     };
 
     const handleActivity = () => {
       const now = Date.now();
-      if (now - lastReset < 1000) return;
-      lastReset = now;
+      if (now - lastActiveAt >= timeoutMs) {
+        void triggerAutoLock();
+        return;
+      }
+      if (now - lastActiveAt < 1000) return;
+      lastActiveAt = now;
       scheduleLock();
     };
 
-    // 桌面端鼠标键盘交互事件 -- 用于自动锁定超时检测
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") checkWallClock();
+    };
+
     const events = ["mousemove", "keydown", "mousedown", "click", "scroll", "touchstart"];
     events.forEach((event) => {
       window.addEventListener(event, handleActivity, { passive: true });
     });
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", checkWallClock);
 
-    lastReset = Date.now();
     scheduleLock();
 
     return () => {
@@ -437,6 +460,8 @@ export default function App() {
       events.forEach((event) => {
         window.removeEventListener(event, handleActivity);
       });
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("focus", checkWallClock);
     };
   }, [isLocked, autoLockTimeout]);
 
@@ -477,6 +502,7 @@ export default function App() {
   };
 
   const copyToClipboard = async (text: string, label: string, touchId?: string) => {
+    if (!text) return;
     try {
       await writeText(text);
       if (touchId) touchItem(touchId);
@@ -609,10 +635,13 @@ export default function App() {
     setAboutOpen(false);
     setEmergencyKitOpen(false);
     setFocusedListIndex(-1);
+    setSearchQuery("");
+    setEditingFolderId(null);
+    setEditingFolderName("");
     setUpToDateModalOpen(false);
     setUpdateModalOpen(false);
     webdav.dismissConflict();
-    clearGeneratorHistory();
+    clearGeneratorHistory(true);
 
     if (!silent) showToast(t("保险箱已锁定，数据已从内存清除"));
   };
@@ -629,12 +658,21 @@ export default function App() {
     }
   };
 
+  const RESERVED_FOLDER_NAMES = new Set([
+    "all", "favorites", "trash", "audit", "generator", "settings", "extension",
+    "默认", "default", "未分类", "未分组", "uncategorized",
+  ]);
+
   // 新建文件夹
   const handleAddFolder = (e: React.FormEvent) => {
     e.preventDefault();
     const nameTrimmed = newFolderName.trim();
     if (!nameTrimmed) {
       setFolderError(t("⚠️ 文件夹分类名称不能为空！"));
+      return;
+    }
+    if (RESERVED_FOLDER_NAMES.has(nameTrimmed.toLowerCase())) {
+      setFolderError(t("⚠️ 该名称为系统保留名称，请换一个！"));
       return;
     }
 
@@ -664,6 +702,10 @@ export default function App() {
       showToast(t("文件夹名称不能为空！"), "warning");
       return;
     }
+    if (RESERVED_FOLDER_NAMES.has(trimmed.toLowerCase())) {
+      showToast(t("该名称为系统保留名称，请换一个！"), "warning");
+      return;
+    }
     if (trimmed === oldName) {
       setEditingFolderId(null);
       return;
@@ -674,8 +716,9 @@ export default function App() {
       return;
     }
 
+    const now = new Date().toISOString();
     setFolders(prev => prev.map(f => f.id === id ? { ...f, name: trimmed } : f));
-    setVaultItems(prev => prev.map(item => item.folder === oldName ? { ...item, folder: trimmed } : item));
+    setVaultItems(prev => prev.map(item => item.folder === oldName ? { ...item, folder: trimmed, updatedAt: now } : item));
     if (selectedFolder === oldName) {
       setSelectedFolder(trimmed);
     }
@@ -795,8 +838,9 @@ export default function App() {
         otpSecret: (() => {
           const v = formOtpSecret.trim();
           if (!v) return undefined;
-          // 兜底：URI 形式则提取密钥，无法提取则不保存（避免无效 URI 被当作密钥）
-          return v.includes("://") ? extractOtpSecret(v) : v;
+          const parsed = extractOtpSecret(v);
+          if (!parsed) showToast(t("TOTP 密钥格式无效，已忽略保存"), "warning");
+          return parsed;
         })(),
         expiresAt: formExpiresAt || undefined,
         strength: calculatedStr,
@@ -818,7 +862,7 @@ export default function App() {
             folder: formFolder,
             username: formUsername,
             password: formPassword,
-            passwordHistory: formPassword && formPassword !== item.password && item.password
+            passwordHistory: item.password && formPassword !== item.password
               ? [{ password: item.password, changedAt: new Date().toISOString() }, ...(item.passwordHistory || [])].slice(0, 5)
               : item.passwordHistory,
             url: formUrl,
@@ -835,8 +879,9 @@ export default function App() {
             otpSecret: (() => {
               const v = formOtpSecret.trim();
               if (!v) return undefined;
-              // 兜底：URI 形式则提取密钥，无法提取则不保存（避免无效 URI 被当作密钥）
-              return v.includes("://") ? extractOtpSecret(v) : v;
+              const parsed = extractOtpSecret(v);
+              if (!parsed) showToast(t("TOTP 密钥格式无效，已忽略保存"), "warning");
+              return parsed;
             })(),
             expiresAt: formExpiresAt || undefined,
             strength: calculatedStr,
@@ -889,8 +934,9 @@ export default function App() {
       }
       setSelectedItemId(null);
     } else {
+      const now = new Date().toISOString();
       setFolders(prev => prev.filter(f => f.id !== deleteConfirm.id));
-      setVaultItems(prev => prev.map(item => item.folder === deleteConfirm.name ? { ...item, folder: DEFAULT_FOLDER_NAME } : item));
+      setVaultItems(prev => prev.map(item => item.folder === deleteConfirm.name ? { ...item, folder: DEFAULT_FOLDER_NAME, updatedAt: now } : item));
       if (selectedFolder === deleteConfirm.name) {
         setSelectedFolder("all");
       }
@@ -955,10 +1001,11 @@ export default function App() {
       const target = hist[index];
       if (!target) return item;
       const now = new Date().toISOString();
-      const newHist = [
-        { password: item.password || "", changedAt: now },
-        ...hist.filter((_, i) => i !== index),
-      ].slice(0, 5);
+      const rest = hist.filter((_, i) => i !== index);
+      const newHist = (item.password
+        ? [{ password: item.password, changedAt: now }, ...rest]
+        : rest
+      ).slice(0, 5);
       return {
         ...item,
         password: target.password,
@@ -1010,7 +1057,12 @@ export default function App() {
       try {
         await importData(JSON.stringify(data), strategy);
         showToast(t("主密码正确，数据已加载"));
-      } catch {
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err || "");
+        if (msg.includes(t("备份文件完整性校验失败：数据可能已损坏或被篡改"))) {
+          showToast(msg, "error");
+          return;
+        }
         setImportBackupData(data);
         setImportStrategy(strategy);
         setShowImportPasswordModal(true);
@@ -1197,7 +1249,7 @@ export default function App() {
         return;
       }
 
-      await exportKdbx(filePath, JSON.stringify({ items: vaultItems }), kdbxExportPassword);
+      await exportKdbx(filePath, JSON.stringify({ items: activeItems }), kdbxExportPassword);
       showToast(t("已导出 KeePass KDBX 数据库！"));
       setShowKdbxExportModal(false);
       setKdbxExportPassword("");
@@ -1257,9 +1309,12 @@ export default function App() {
   const handleBrowserImportConfirm = () => {
     if (!browserImportResult) return;
 
+    const dupSuffix = t(" (重复)");
     const toImport = browserImportStrategy === "skip-duplicates"
-      ? browserImportResult.items.filter(i => !i.title.includes(t(" (重复)")))
-      : browserImportResult.items;
+      ? browserImportResult.items.filter(i => !i.title.endsWith(dupSuffix))
+      : browserImportResult.items.map(i =>
+          i.title.endsWith(dupSuffix) ? { ...i, title: i.title.slice(0, -dupSuffix.length) } : i
+        );
 
     if (toImport.length > 0) {
       setVaultItems(prev => [
@@ -1339,6 +1394,13 @@ export default function App() {
 
   // 审计诊断：使用 useSecurityAudit 计算的 auditResult
   const { totalCount, weakCount, reusedCount, compromisedCount, ignoredCount, passMap } = auditResult;
+  // 去重统计存在弱密码/复用/泄露风险的条目数，避免同一条目被重复计数
+  const auditIssueCount = useMemo(() => {
+    return activeItems.filter((i) => {
+      if (!i.password || i.ignoreSecurityWarning) return false;
+      return getStrength(i.password) === "weak" || (passMap[i.password] || 0) > 1;
+    }).length;
+  }, [activeItems, getStrength, passMap]);
 
   // 统一 Escape 键逐级返回：优先关闭内联弹窗，其次关闭下拉/编辑表单，最后退出凭证详情页
   useEffect(() => {
@@ -1355,7 +1417,7 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.isComposing) return;
       if (webdav.conflict) {
-        webdav.dismissConflict();
+        if (!webdav.busy) webdav.dismissConflict();
       } else if (clearHistoryConfirm) {
         setClearHistoryConfirm(false);
       } else if (showKdbxExportModal && !isKdbxExporting) {
@@ -1414,7 +1476,16 @@ export default function App() {
         (item.username && item.username.toLowerCase().includes(q)) ||
         (item.url && item.url.toLowerCase().includes(q)) ||
         (item.notes && item.notes.toLowerCase().includes(q)) ||
-        (item.folder && item.folder.toLowerCase().includes(q));
+        (item.folder && item.folder.toLowerCase().includes(q)) ||
+        (item.cardName && item.cardName.toLowerCase().includes(q)) ||
+        (item.cardNumber && item.cardNumber.toLowerCase().includes(q)) ||
+        (item.identityName && item.identityName.toLowerCase().includes(q)) ||
+        (item.identityEmail && item.identityEmail.toLowerCase().includes(q)) ||
+        (item.identityPhone && item.identityPhone.toLowerCase().includes(q)) ||
+        (item.identityAddress && item.identityAddress.toLowerCase().includes(q)) ||
+        (item.customFields && Object.entries(item.customFields).some(
+          ([k, v]) => k.toLowerCase().includes(q) || v.toLowerCase().includes(q)
+        ));
 
       if (!matchesSearch) return false;
 
@@ -1482,6 +1553,9 @@ export default function App() {
       } else if (action === "new-item") {
         e.preventDefault();
         handleStartCreate("login");
+      } else if (action === "save-form") {
+        e.preventDefault();
+        itemFormRef.current?.requestSubmit();
       } else if (action === "lock-vault") {
         e.preventDefault();
         void handleLockVaultRef.current();
@@ -1519,6 +1593,15 @@ export default function App() {
     clearHistoryConfirm, webdav.conflict, selectedFolder, isCreating, isEditing,
     selectedItemId, selectedItem, filteredItems, focusedListIndex, searchQuery,
   ]);
+
+  // 列表收缩时修正焦点索引，并确保方向键高亮卡片自动滚入视口
+  useEffect(() => {
+    if (focusedListIndex >= filteredItems.length) {
+      setFocusedListIndex(filteredItems.length - 1);
+    } else if (focusedListIndex >= 0) {
+      focusedCardRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [focusedListIndex, filteredItems.length]);
 
   // 审计统计来自 useSecurityAudit Hook (auditResult)
 
@@ -1682,9 +1765,9 @@ export default function App() {
                                   <ShieldAlert className={`w-3.5 h-3.5 ${selectedFolder === "audit" ? "text-rose-600" : "text-slate-500 animate-pulse"}`} />
                                   <span>{t("安全智能审计")}</span>
                                 </span>
-                                {weakCount + reusedCount > 0 ? (
+                                {auditIssueCount > 0 ? (
                                   <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-bold bg-rose-100 text-rose-800 animate-bounce">
-                                    {weakCount + reusedCount}
+                                    {auditIssueCount}
                                   </span>
                                 ) : ignoredCount > 0 ? (
                                   <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-bold bg-amber-100 text-amber-800 animate-bounce">
@@ -1863,35 +1946,35 @@ export default function App() {
                         <div 
                           onClick={() => { setSelectedFolder("audit"); setSelectedItemType("all"); setSelectedItemId(null); setIsCreating(false); setIsEditing(false); }}
                           className={`group border rounded-xl p-2.5 flex items-center justify-between cursor-pointer transition-all duration-200 shadow-sm hover:shadow-md ${
-                            weakCount + reusedCount === 0 
+                            auditIssueCount === 0 
                               ? "bg-emerald-50/60 border-emerald-100 hover:bg-emerald-50" 
                               : "bg-amber-50/70 border-amber-200/70 hover:bg-amber-50"
                           }`}
                         >
                           <div className="flex items-center space-x-2 min-w-0">
-                            {weakCount + reusedCount === 0 ? (
+                            {auditIssueCount === 0 ? (
                               <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                             ) : (
                               <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
                             )}
                             <div className="min-w-0">
                               <p className={`text-[10px] font-bold leading-none ${
-                                weakCount + reusedCount === 0 ? "text-emerald-800" : "text-amber-800"
+                                auditIssueCount === 0 ? "text-emerald-800" : "text-amber-800"
                               }`}>
-                                {weakCount + reusedCount === 0 ? t("安全状态：极佳") : t("检测到安全隐患")}
+                                {auditIssueCount === 0 ? t("安全状态：极佳") : t("检测到安全隐患")}
                               </p>
                               <p className={`text-[9px] mt-1 leading-none truncate ${
-                                weakCount + reusedCount === 0 ? "text-emerald-600" : "text-amber-600"
+                                auditIssueCount === 0 ? "text-emerald-600" : "text-amber-600"
                               }`}>
-                                {weakCount + reusedCount === 0
+                                {auditIssueCount === 0
                                   ? t("无弱密码或复用漏洞")
-                                  : tf.weakReuseCount(weakCount + reusedCount)}
+                                  : tf.weakReuseCount(auditIssueCount)}
                               </p>
                             </div>
                           </div>
                           
                           <div className={`text-[9px] font-bold flex items-center shrink-0 ${
-                            weakCount + reusedCount === 0 ? "text-emerald-600" : "text-amber-700"
+                            auditIssueCount === 0 ? "text-emerald-600" : "text-amber-700"
                           }`}>
                             <span>{t("智能审计")}</span>
                             <ChevronRight className="w-2.5 h-2.5 ml-0.5 group-hover:translate-x-0.5 transition-transform" />
@@ -1988,6 +2071,7 @@ export default function App() {
                               {filteredItems.map((item, idx) => (
                                 <div
                                   key={item.id}
+                                  ref={idx === focusedListIndex ? focusedCardRef : null}
                                   onClick={() => { if (!item.deletedAt) handleSelectItem(item); }}
                                   className={`bg-white rounded-xl border p-4 text-left transition-all cursor-pointer shadow-sm relative group flex flex-col justify-between h-40 hover:-translate-y-0.5 hover:shadow-md ${
                                     selectedItemId === item.id 
@@ -2145,7 +2229,7 @@ export default function App() {
 
                           {/* Form Body Container with Slate Background */}
                           <div className="flex-1 overflow-y-auto p-3 md:p-6 bg-slate-50">
-                            <form onSubmit={handleSaveItem} noValidate className="max-w-5xl mx-auto bg-white border border-slate-200/80 rounded-2xl p-5 md:p-6 shadow-sm space-y-5">
+                            <form ref={itemFormRef} onSubmit={handleSaveItem} noValidate className="max-w-5xl mx-auto bg-white border border-slate-200/80 rounded-2xl p-5 md:p-6 shadow-sm space-y-5">
                               <div className="flex items-center justify-between border-b border-slate-200 pb-3">
                             <h2 className="text-base font-bold text-slate-800 flex items-center space-x-2">
                               <Lock className="w-4 h-4 text-indigo-500" />

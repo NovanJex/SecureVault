@@ -3450,7 +3450,7 @@ dependencies = [
 
 [[package]]
 name = "secure-vault-desktop"
-version = "1.10.0"
+version = "1.10.1"
 dependencies = [
  "securevault_core",
  "serde",
@@ -3466,7 +3466,7 @@ dependencies = [
 
 [[package]]
 name = "securevault_core"
-version = "1.10.0"
+version = "1.10.1"
 dependencies = [
  "aes-gcm",
  "argon2",

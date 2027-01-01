@@ -34,37 +34,49 @@ async fn derive_master_key(
 }
 
 #[tauri::command]
-fn encrypt_vault(plaintext: String, key_b64: String) -> Result<String, String> {
-    core::encrypt_vault(&plaintext, &key_b64)
+async fn encrypt_vault(plaintext: String, key_b64: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || core::encrypt_vault(&plaintext, &key_b64))
+        .await
+        .map_err(|e| format!("ERR_CRYPTO: {}", e))?
 }
 
 #[tauri::command]
-fn decrypt_vault(ciphertext_b64: String, key_b64: String) -> Result<String, String> {
-    core::decrypt_vault(&ciphertext_b64, &key_b64)
+async fn decrypt_vault(ciphertext_b64: String, key_b64: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || core::decrypt_vault(&ciphertext_b64, &key_b64))
+        .await
+        .map_err(|e| format!("ERR_CRYPTO: {}", e))?
 }
 
 #[tauri::command]
-fn save_vault_file(app: AppHandle, ciphertext_b64: String) -> Result<(), String> {
+async fn save_vault_file(app: AppHandle, ciphertext_b64: String) -> Result<(), String> {
     let dir = app_data_dir(&app)?;
-    core::save_vault_file(&dir, &ciphertext_b64)
+    tauri::async_runtime::spawn_blocking(move || core::save_vault_file(&dir, &ciphertext_b64))
+        .await
+        .map_err(|e| format!("ERR_STORAGE_WRITE: {}", e))?
 }
 
 #[tauri::command]
-fn load_vault_file(app: AppHandle) -> Result<String, String> {
+async fn load_vault_file(app: AppHandle) -> Result<String, String> {
     let dir = app_data_dir(&app)?;
-    core::load_vault_file(&dir)
+    tauri::async_runtime::spawn_blocking(move || core::load_vault_file(&dir))
+        .await
+        .map_err(|e| format!("ERR_STORAGE_READ: {}", e))?
 }
 
 #[tauri::command]
-fn save_vault_base_file(app: AppHandle, ciphertext_b64: String) -> Result<(), String> {
+async fn save_vault_base_file(app: AppHandle, ciphertext_b64: String) -> Result<(), String> {
     let dir = app_data_dir(&app)?;
-    core::save_vault_base_file(&dir, &ciphertext_b64)
+    tauri::async_runtime::spawn_blocking(move || core::save_vault_base_file(&dir, &ciphertext_b64))
+        .await
+        .map_err(|e| format!("ERR_STORAGE_WRITE: {}", e))?
 }
 
 #[tauri::command]
-fn load_vault_base_file(app: AppHandle) -> Result<String, String> {
+async fn load_vault_base_file(app: AppHandle) -> Result<String, String> {
     let dir = app_data_dir(&app)?;
-    core::load_vault_base_file(&dir)
+    tauri::async_runtime::spawn_blocking(move || core::load_vault_base_file(&dir))
+        .await
+        .map_err(|e| format!("ERR_STORAGE_READ: {}", e))?
 }
 
 #[tauri::command]
@@ -74,28 +86,36 @@ fn clear_vault_base_file(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn merge_vaults(
+async fn merge_vaults(
     local_json: String,
     remote_json: String,
     base_json: Option<String>,
     now_iso: Option<String>,
 ) -> Result<MergeResult, String> {
-    core::merge_vaults(
-        &local_json,
-        &remote_json,
-        base_json.as_deref(),
-        now_iso.as_deref(),
-    )
+    tauri::async_runtime::spawn_blocking(move || {
+        core::merge_vaults(
+            &local_json,
+            &remote_json,
+            base_json.as_deref(),
+            now_iso.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| format!("ERR_MERGE: {}", e))?
 }
 
 #[tauri::command]
-fn apply_merge_resolutions(
+async fn apply_merge_resolutions(
     merged_json: String,
     conflicts: Vec<MergeConflict>,
     choices: HashMap<String, String>,
     now_iso: Option<String>,
 ) -> Result<ApplyResolutionsResult, String> {
-    core::apply_merge_resolutions(&merged_json, &conflicts, &choices, now_iso.as_deref())
+    tauri::async_runtime::spawn_blocking(move || {
+        core::apply_merge_resolutions(&merged_json, &conflicts, &choices, now_iso.as_deref())
+    })
+    .await
+    .map_err(|e| format!("ERR_MERGE: {}", e))?
 }
 
 #[tauri::command]
@@ -148,9 +168,11 @@ fn list_vault_backups(app: AppHandle) -> Result<Vec<VaultBackupInfo>, String> {
 }
 
 #[tauri::command]
-fn restore_vault_backup(app: AppHandle, name: String) -> Result<(), String> {
+async fn restore_vault_backup(app: AppHandle, name: String) -> Result<(), String> {
     let dir = app_data_dir(&app)?;
-    core::restore_vault_backup(&dir, &name)
+    tauri::async_runtime::spawn_blocking(move || core::restore_vault_backup(&dir, &name))
+        .await
+        .map_err(|e| format!("ERR_MIGRATE: {}", e))?
 }
 
 #[tauri::command]

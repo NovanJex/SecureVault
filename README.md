@@ -5,7 +5,7 @@
 <h1 align="center">锁匣 · SecureVault</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.10.0-blue.svg" alt="version" />
+  <img src="https://img.shields.io/badge/version-1.10.1-blue.svg" alt="version" />
   <img src="https://img.shields.io/badge/Tauri-v2-FFC131?logo=tauri" alt="Tauri" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React" />
   <img src="https://img.shields.io/badge/Rust-🦀-orange?logo=rust" alt="Rust" />
@@ -284,6 +284,7 @@ npm run tauri build
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
+| `v1.10.1` | 2027-01-01 | 2027 元旦稳定与安全加固版：KDBX 64 MiB Argon2id 修正与 `otpauth://` 保留、非 ASCII 防崩溃、WebDAV 同步/邮箱路径/防降级与三方合并修复、鸿蒙 PC 壳安全加固、首次创建确认主密码及全端交互打磨 |
 | `v1.10.0` | 2026-12-25 | 新增 WebDAV 条目级智能合并（与移动端 1:1 对齐）、跨平台桌面快捷键体系与离线应急恢复卡；优化更新/关于弹窗与 Release 双语排版；前端懒加载拆包与依赖安全升级 |
 | `v1.9.0` | 2026-12-16 | 新增原生鸿蒙 PC（HarmonyOS PC）支持与共享 Rust 核心库；内存零化、`0600` 原子写、WebDAV 同步保护、权限最小化及浏览器导入修复 |
 | `v1.8.5` | 2026-12-05 | 修复自动锁定后「关于」等弹窗残留在解锁页的问题 |

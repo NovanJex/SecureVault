@@ -1,6 +1,6 @@
 // BrowserImportPreview — 浏览器密码导入预览弹窗
 
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import {
   Download,
   AlertTriangle,
@@ -48,6 +48,14 @@ export const BrowserImportPreview: React.FC<BrowserImportPreviewProps> = ({
   const [visibleCount, setVisibleCount] = useState(30);
   const hasMore = visibleCount < items.length;
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.isComposing) onCancel();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onCancel]);
+
   const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
     const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
     if (scrollHeight - scrollTop - clientHeight < 60 && hasMore) {
@@ -57,8 +65,8 @@ export const BrowserImportPreview: React.FC<BrowserImportPreviewProps> = ({
 
   if (items.length === 0) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
-        <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-2xl">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" onClick={onCancel}>
+        <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-2xl" onClick={(e) => e.stopPropagation()}>
           <div className="text-center space-y-4">
             <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
             <div>
@@ -85,8 +93,8 @@ export const BrowserImportPreview: React.FC<BrowserImportPreviewProps> = ({
   const willImport = importStrategy === "skip-duplicates" ? nonDups : items.length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
-      <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-2xl w-full shadow-2xl max-h-[80vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" onClick={onCancel}>
+      <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-2xl w-full shadow-2xl max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
           <div className="flex items-center space-x-2">

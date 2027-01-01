@@ -47,6 +47,14 @@ test("Cmd on macOS and Ctrl on Windows/Linux/HarmonyOS trigger K/N/L", () => {
     resolveDesktopShortcut({ ...baseEvent, key: "l", metaKey: true }, { ...baseCtx, isMac: true }),
     "lock-vault"
   );
+  assert.equal(
+    resolveDesktopShortcut({ ...baseEvent, key: "s", ctrlKey: true }, { ...baseCtx, inFormView: true }),
+    "save-form"
+  );
+  assert.equal(
+    resolveDesktopShortcut({ ...baseEvent, key: "k", ctrlKey: true }, { ...baseCtx, inFormView: true }),
+    null
+  );
 });
 
 test("blocks shortcuts when locked, modal open, or IME composing", () => {

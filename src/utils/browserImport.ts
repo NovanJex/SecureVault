@@ -134,14 +134,12 @@ function detectBrowserType(headers: string[]): BrowserType {
   }
   // 5. 1Password / Safari: title + url + username + password（无 name）
   if (lower.includes("url") && lower.includes("username") && lower.includes("password") && lower.includes("title") && !lower.includes("name")) {
-    // Safari 导出的 CSV 表头通常是首字母大写（Title/URL/Username/Password）
-    const hasSafariCase = headers.some(h => h === "Title" || h === "URL" || h === "Username" || h === "Password");
-    return hasSafariCase ? "safari" : "1password";
+    // Safari 导出独有 OTPAuth 列；无 OTPAuth 时优先归为 1Password
+    return lower.includes("otpauth") ? "safari" : "1password";
   }
   // 6. 通用兜底
   if (lower.includes("url") && lower.includes("username") && lower.includes("password")) {
-    const hasSafariCase = headers.some(h => h === "Title" || h === "URL" || h === "Username" || h === "Password");
-    return hasSafariCase ? "safari" : "1password";
+    return lower.includes("otpauth") ? "safari" : "1password";
   }
 
   return "unknown";
@@ -162,7 +160,7 @@ function mapChromeRow(row: string[], headers: string[]): VaultItem | null {
     folder: t("浏览器导入"), url, username, password,
     notes: csvNote ? tf.importFrom("Chrome/Edge", csvNote) : tf.importFrom("Chrome/Edge"),
     strength: calculateStrength(password),
-    updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
+    updatedAt: new Date().toISOString(),
     isFavorite: false, ignoreSecurityWarning: false,
   };
 }
@@ -176,7 +174,7 @@ function mapFirefoxRow(row: string[], headers: string[]): VaultItem | null {
     folder: t("浏览器导入"), url, username, password,
     notes: tf.importFrom("Firefox"),
     strength: calculateStrength(password),
-    updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
+    updatedAt: new Date().toISOString(),
     isFavorite: false, ignoreSecurityWarning: false,
   };
 }
@@ -192,7 +190,7 @@ function map1PasswordRow(row: string[], headers: string[]): VaultItem | null {
     folder: t("1Password 导入"), url, username, password,
     notes: csvNote ? tf.importFrom("1Password", csvNote) : tf.importFrom("1Password"),
     strength: calculateStrength(password),
-    updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
+    updatedAt: new Date().toISOString(),
     isFavorite: false, ignoreSecurityWarning: false,
   };
 }
@@ -209,7 +207,7 @@ function mapSafariRow(row: string[], headers: string[]): VaultItem | null {
     folder: t("Safari 导入"), url, username, password,
     notes: csvNote ? tf.importFrom("Safari", csvNote) : tf.importFrom("Safari"),
     strength: calculateStrength(password),
-    updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
+    updatedAt: new Date().toISOString(),
     isFavorite: false, ignoreSecurityWarning: false,
     ...(otpSecret ? { otpSecret } : {}),
   };
@@ -228,7 +226,7 @@ function mapLastPassRow(row: string[], headers: string[]): VaultItem | null {
     folder, url, username, password,
     notes: extra ? tf.lastPassNote(extra) : tf.importFrom("LastPass"),
     strength: calculateStrength(password),
-    updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
+    updatedAt: new Date().toISOString(),
     isFavorite: get("fav") === "1" || get("fav") === "true",
     ignoreSecurityWarning: false,
   };
@@ -260,8 +258,8 @@ function mapBitwardenCsvRow(row: string[], headers: string[]): VaultItem | null 
     id: randId(), type: itemType, title,
     folder, url, username, password,
     notes: bwNotes ? tf.importFrom("Bitwarden", bwNotes) : tf.importFrom("Bitwarden"),
-    strength: calculateStrength(password),
-    updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
+    strength: password ? calculateStrength(password) : (itemType === "login" ? "weak" : "strong"),
+    updatedAt: new Date().toISOString(),
     isFavorite, ignoreSecurityWarning: false,
     ...(otpSecret ? { otpSecret } : {}),
     ...(itemType === "card" ? { cardName: name } : {}),
@@ -334,8 +332,8 @@ function importBitwardenJson(jsonText: string): ImportResult {
       id: randId(), type: itemType, title,
       folder, url, username, password,
       notes: item.notes ? tf.importFrom("Bitwarden", item.notes) : tf.importFrom("Bitwarden"),
-      strength: calculateStrength(password),
-      updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
+      strength: password ? calculateStrength(password) : (itemType === "login" ? "weak" : "strong"),
+      updatedAt: new Date().toISOString(),
       isFavorite: !!item.favorite,
       ignoreSecurityWarning: false,
       ...(otpSecret ? { otpSecret } : {}),

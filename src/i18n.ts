@@ -983,6 +983,22 @@ const EN: Record<string, string> = {
   "回收站状态": "Trash Status",
   "收藏状态": "Favorite",
   "高级覆盖选项": "Advanced overwrite options",
+  "文件夹": "Folder",
+  "备注": "Notes",
+  "有效期": "Expiry",
+  "姓名": "Name",
+  "电话": "Phone",
+  "请再次输入主密码确认": "Confirm master password",
+  "两次输入的主密码不一致": "Master passwords do not match",
+  "⚠️ 该名称为系统保留名称，请换一个！": "⚠️ This name is reserved by the system. Please choose another.",
+  "该名称为系统保留名称，请换一个！": "This name is reserved by the system. Please choose another.",
+  "TOTP 密钥格式无效，已忽略保存": "Invalid TOTP secret format; ignored",
+  "到期 / 即将到期凭证": "Expired / Expiring Soon",
+  "即将到期": "Expiring Soon",
+  "✨ 所有设置了到期日的凭证均在有效期内。": "✨ All credentials with an expiry date are still valid.",
+  "已知泄露密码": "Known Compromised Password",
+  "已忽略安全告警": "Security Warning Ignored",
+  "请先解锁保险箱后再生成扩展包": "Unlock the vault before generating the browser extension",
 
 };
 

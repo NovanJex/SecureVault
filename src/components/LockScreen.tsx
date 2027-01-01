@@ -39,6 +39,8 @@ export const LockScreen: React.FC<LockScreenProps> = ({
   onForceReset,
 }) => {
   const [showRegisterPassword, setShowRegisterPassword] = React.useState(false);
+  const [confirmPassword, setConfirmPassword] = React.useState("");
+  const [confirmError, setConfirmError] = React.useState("");
   const [showUnlockPassword, setShowUnlockPassword] = React.useState(false);
   const [capsLockOn, setCapsLockOn] = React.useState(false);
   const shakeControls = useAnimationControls();
@@ -81,6 +83,17 @@ export const LockScreen: React.FC<LockScreenProps> = ({
       lastUnlockErrorRef.current = "";
     }
   }, [unlockError, runShake]);
+
+  const handleCreateSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (enteredPassword && enteredPassword !== confirmPassword) {
+      setConfirmError(t("两次输入的主密码不一致"));
+      runShake();
+      return;
+    }
+    setConfirmError("");
+    onCreateMasterPassword(e);
+  };
 
   const handleUnlockSubmit = (e: React.FormEvent) => {
     // 空密码提交不会改变错误文案，本地补一次抖动反馈
@@ -144,8 +157,8 @@ export const LockScreen: React.FC<LockScreenProps> = ({
                 {t("欢迎使用 SecureVault！请设置主密码，它仅保存在本机且无法找回，请务必牢记。")}
               </p>
 
-              <form onSubmit={onCreateMasterPassword} noValidate className="space-y-4 text-left">
-                <div>
+              <form onSubmit={handleCreateSubmit} noValidate className="space-y-4 text-left">
+                <div className="space-y-2.5">
                   <div className="relative">
                     <LockKeyhole className="w-4 h-4 absolute left-3 top-3.5 text-slate-400" />
                     <input
@@ -154,7 +167,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({
                       disabled={isDeriving}
                       placeholder={t("设置至少 8 位主密码")}
                       value={enteredPassword}
-                      onChange={(e) => setEnteredPassword(e.target.value)}
+                      onChange={(e) => { setEnteredPassword(e.target.value); if (confirmError) setConfirmError(""); }}
                       onKeyDown={(e) => setCapsLockOn(e.getModifierState?.("CapsLock") ?? false)}
                       onKeyUp={(e) => setCapsLockOn(e.getModifierState?.("CapsLock") ?? false)}
                       onBlur={() => setCapsLockOn(false)}
@@ -173,6 +186,19 @@ export const LockScreen: React.FC<LockScreenProps> = ({
                     >
                       {showRegisterPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
+                  </div>
+
+                  {/* 确认主密码（零知识无法找回，防止首次手误） */}
+                  <div className="relative">
+                    <LockKeyhole className="w-4 h-4 absolute left-3 top-3.5 text-slate-400" />
+                    <input
+                      type={showRegisterPassword ? "text" : "password"}
+                      disabled={isDeriving}
+                      placeholder={t("请再次输入主密码确认")}
+                      value={confirmPassword}
+                      onChange={(e) => { setConfirmPassword(e.target.value); if (confirmError) setConfirmError(""); }}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-10 py-3 text-xs text-slate-800 placeholder:text-slate-400/70 outline-none focus:border-blue-500/80 focus:ring-1 focus:ring-blue-500/30 transition-all font-sans disabled:opacity-60 disabled:cursor-not-allowed"
+                    />
                   </div>
 
                   {/* 3 格实时密码强度条 */}
@@ -224,11 +250,11 @@ export const LockScreen: React.FC<LockScreenProps> = ({
                   </div>
                 </div>
 
-                {unlockError && (
+                {(confirmError || unlockError) && (
                   <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
                     className="bg-rose-50 border border-rose-100 rounded-xl px-3.5 py-2.5 text-rose-600 text-[11px] font-medium flex items-center space-x-2">
                     <ShieldAlert className="w-4 h-4 text-rose-500 shrink-0" />
-                    <span className="leading-relaxed">{unlockError}</span>
+                    <span className="leading-relaxed">{confirmError || unlockError}</span>
                   </motion.div>
                 )}
 

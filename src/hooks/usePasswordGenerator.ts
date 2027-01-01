@@ -22,7 +22,7 @@ export interface UsePasswordGeneratorReturn {
   generatorHistory: string[];
   generatePassword: () => void;
   saveGeneratedToHistory: () => void;
-  clearGeneratorHistory: () => void;
+  clearGeneratorHistory: (allModes?: boolean) => void;
   calculateEntropy: (length: number, config: PasswordConfig) => number;
   calculatePassphraseEntropy: (wordsCount: number) => number;
 }
@@ -126,8 +126,13 @@ export function usePasswordGenerator(): UsePasswordGeneratorReturn {
     });
   }, [generatedPass, genType]);
 
-  /** 清空「当前模式」的生成历史，不影响另一模式 */
-  const clearGeneratorHistory = useCallback(() => {
+  /** 清空生成历史；传 true 时同时清空所有模式（用于锁定保险箱） */
+  const clearGeneratorHistory = useCallback((allModes = false) => {
+    if (allModes) {
+      setHistories({ random: [], passphrase: [] });
+      setGeneratedPass("");
+      return;
+    }
     setHistories(prev => ({ ...prev, [genType]: [] }));
   }, [genType]);
 

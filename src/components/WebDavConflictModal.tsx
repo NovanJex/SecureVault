@@ -13,7 +13,7 @@ interface WebDavConflictModalProps {
   onClose: () => void;
 }
 
-const SENSITIVE_FIELDS = new Set(["password", "cardCvv", "otpSecret"]);
+const SENSITIVE_FIELDS = new Set(["password", "cardNumber", "cardCvv", "otpSecret"]);
 
 function getFieldLabel(field: string): string {
   const map: Record<string, string> = {
@@ -113,7 +113,7 @@ export default function WebDavConflictModal({
     return (
       <div
         className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4"
-        onClick={onClose}
+        onClick={() => { if (!busy) onClose(); }}
       >
         <div
           className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 text-left"

@@ -38,7 +38,7 @@ export function normalizeWebdavUrl(url: string): string {
       return parsed.toString();
     }
     const lastSegment = path.split("/").pop() || "";
-    if (!lastSegment || !lastSegment.includes(".")) {
+    if (!lastSegment || !lastSegment.includes(".") || lastSegment.includes("@")) {
       parsed.pathname = `${path}/vault.enc`;
     }
     return parsed.toString();

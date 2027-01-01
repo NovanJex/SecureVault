@@ -146,6 +146,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({ value, onChange }) => {
             // pointerdown 阶段处理清除：早于 click，且 preventDefault 阻断 click 派发，
             // 杜绝"点击 X 边缘误触触发按钮弹出日历"的瞬闪问题
             onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); onChange(""); }}
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); onChange(""); }}
             title={t("清除日期")}
             className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
           >

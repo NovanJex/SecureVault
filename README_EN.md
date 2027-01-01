@@ -5,7 +5,7 @@
 <h1 align="center">SecureVault</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.10.0-blue.svg" alt="version" />
+  <img src="https://img.shields.io/badge/version-1.10.1-blue.svg" alt="version" />
   <img src="https://img.shields.io/badge/Tauri-v2-FFC131?logo=tauri" alt="Tauri" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React" />
   <img src="https://img.shields.io/badge/Rust-🦀-orange?logo=rust" alt="Rust" />
@@ -284,6 +284,7 @@ Output bundles are written under `src-tauri/target/release/bundle/` per platform
 
 | Version | Date | Notes |
 | --- | --- | --- |
+| `v1.10.1` | 2027-01-01 | New Year 2027 security & stability release: KDBX 64 MiB Argon2id fix & `otpauth://` preservation, UTF-8 panic fixes, WebDAV sync/email-path/redirect & merge fixes, HarmonyOS PC shell hardening, confirm master password, and desktop UX polish |
 | `v1.10.0` | 2026-12-25 | Added WebDAV entry-level smart merge (1:1 mobile alignment), cross-platform desktop keyboard shortcuts, and Offline Emergency Recovery Kit; refined About/Update modals & bilingual release layout; frontend code-splitting & dependency security updates |
 | `v1.9.0` | 2026-12-16 | Added native HarmonyOS PC support and shared Rust core crate; memory zeroization, `0600` atomic writes, WebDAV sync safety, least-privilege capabilities, and browser import fixes |
 | `v1.8.5` | 2026-12-05 | Fixed About and other overlays remaining on the unlock screen after an auto-lock |

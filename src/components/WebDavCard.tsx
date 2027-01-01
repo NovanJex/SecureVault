@@ -48,14 +48,14 @@ function SetupGuideSvg() {
     <svg viewBox="0 0 420 144" className="w-full h-auto" role="img" aria-label={t("WebDAV 配置示意图")}>
       <rect x="2" y="2" width="416" height="54" rx="10" fill="#eef2ff" stroke="#c7d2fe" strokeWidth="1" />
       <text x="14" y="16" fill="#4f46e5" fontSize="11" fontWeight="700">{t("全程加密同步")}</text>
-      <rect x="14" y="24" width="114" height="24" rx="6" fill="#ffffff" stroke="#c7d2fe" strokeWidth="1" />
-      <text x="71" y="40" textAnchor="middle" fill="#334155" fontSize="10.5" fontWeight="600">{t("本机加密")}</text>
-      <path d="M134 36 H154" stroke="#818cf8" strokeWidth="1.5" />
-      <rect x="158" y="24" width="110" height="24" rx="6" fill="#ffffff" stroke="#c7d2fe" strokeWidth="1" />
-      <text x="213" y="40" textAnchor="middle" fill="#334155" fontSize="10.5" fontWeight="600">{t("上传加密文件")}</text>
-      <path d="M274 36 H294" stroke="#818cf8" strokeWidth="1.5" />
-      <rect x="298" y="24" width="108" height="24" rx="6" fill="#ffffff" stroke="#c7d2fe" strokeWidth="1" />
-      <text x="352" y="40" textAnchor="middle" fill="#334155" fontSize="10.5" fontWeight="600">{t("网盘 / NAS")}</text>
+      <rect x="14" y="24" width="102" height="24" rx="6" fill="#ffffff" stroke="#c7d2fe" strokeWidth="1" />
+      <text x="65" y="40" textAnchor="middle" fill="#334155" fontSize="10" fontWeight="600">{t("本机加密")}</text>
+      <path d="M120 36 H134" stroke="#818cf8" strokeWidth="1.5" />
+      <rect x="138" y="24" width="144" height="24" rx="6" fill="#ffffff" stroke="#c7d2fe" strokeWidth="1" />
+      <text x="210" y="40" textAnchor="middle" fill="#334155" fontSize="10" fontWeight="600">{t("上传加密文件")}</text>
+      <path d="M286 36 H300" stroke="#818cf8" strokeWidth="1.5" />
+      <rect x="304" y="24" width="102" height="24" rx="6" fill="#ffffff" stroke="#c7d2fe" strokeWidth="1" />
+      <text x="355" y="40" textAnchor="middle" fill="#334155" fontSize="10" fontWeight="600">{t("网盘 / NAS")}</text>
 
       <rect x="2" y="64" width="416" height="78" rx="10" fill="#f8fafc" stroke="#e2e8f0" strokeWidth="1" />
       <text x="14" y="79" fill="#64748b" fontSize="11" fontWeight="700">{t("填写位置参考")}</text>
@@ -285,8 +285,8 @@ export default function WebDavCard({ webdav }: WebDavCardProps) {
           <button type="button" onClick={handleTest} disabled={busy || loading} className={OUTLINE_BTN}>
             {t("测试连接")}
           </button>
-          {/* 同步进行中状态：出现在按钮行末尾，不影响按钮位置与卡片高度 */}
-          {syncing && (
+          {/* 操作进行中状态（同步 / 保存 / 测试连接）：出现在按钮行末尾，不影响卡片高度 */}
+          {(syncing || busy) && (
             <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 whitespace-nowrap">
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
               <span>{t("正在同步...")}</span>

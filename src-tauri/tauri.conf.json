@@ -1,6 +1,6 @@
 {
   "productName": "SecureVault",
-  "version": "1.10.0",
+  "version": "1.10.1",
   "identifier": "com.securevault.desktop",
   "mainBinaryName": "SecureVault",
   "build": {
@@ -15,6 +15,8 @@
         "title": "SecureVault",
         "width": 1100,
         "height": 760,
+        "minWidth": 860,
+        "minHeight": 600,
         "center": true,
         "resizable": true,
         "fullscreen": false,

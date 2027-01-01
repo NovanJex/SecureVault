@@ -73,9 +73,18 @@ struct Index {
       }
       response.setResponseCode(200);
       response.setReasonMessage('OK');
-      response.setResponseHeader([
-        { headerKey: 'Access-Control-Allow-Origin', headerValue: APP_ORIGIN }
-      ]);
+      response.setResponseHeader(
+        mime === 'text/html'
+          ? [
+              { headerKey: 'Access-Control-Allow-Origin', headerValue: APP_ORIGIN },
+              {
+                headerKey: 'Content-Security-Policy',
+                headerValue:
+                  "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; object-src 'none'; base-uri 'self'"
+              }
+            ]
+          : [{ headerKey: 'Access-Control-Allow-Origin', headerValue: APP_ORIGIN }]
+      );
       response.setResponseIsReady(true);
       return response;
     } catch (err) {
@@ -99,7 +108,7 @@ struct Index {
         .backgroundColor('#F8FAFC')
         .javaScriptAccess(true)
         .domStorageAccess(true)
-        .fileAccess(true)
+        .fileAccess(false)
         .databaseAccess(true)
         .zoomAccess(false)
         .javaScriptProxy(
@@ -123,15 +132,12 @@ struct Index {
           if (url.startsWith(`${APP_ORIGIN}/`)) {
             return false;
           }
-          if (url.startsWith('http://') || url.startsWith('https://')) {
-            // 防止外部链接在应用内 WebView 打开，保持离线安全边界
-            return true;
-          }
-          return false;
+          // 拦截所有非本地应用源导航（含 http/https/file/data/javascript 等），保持离线安全边界
+          return true;
         })
         .onConsole((event) => {
           if (event) {
-            hilog.info(LOG_DOMAIN, LOG_TAG, '[JS] %{public}s', event.message.getMessage());
+            hilog.info(LOG_DOMAIN, LOG_TAG, '[JS] %{private}s', event.message.getMessage());
           }
           return false;
         })

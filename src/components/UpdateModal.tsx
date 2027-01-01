@@ -1,6 +1,6 @@
 // UpdateModal.tsx — 应用内更新弹窗（Markdown 更新说明 + 下载进度 + 安装状态）
 // 设计参考 Clash Verge Rev 的更新弹窗，样式沿用项目 indigo/slate 规范
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Download, Loader2, RefreshCw, X } from "lucide-react";
 import { t } from "../i18n";
 
@@ -125,10 +125,19 @@ export default function UpdateModal({
   onInstall,
   onOpenRelease,
 }: UpdateModalProps) {
-  if (!open) return null;
-
   const busy = phase === "downloading" || phase === "installing";
   const closable = !busy;
+
+  useEffect(() => {
+    if (!open || !closable) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.isComposing) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, closable, onClose]);
+
+  if (!open) return null;
 
   return (
     <div

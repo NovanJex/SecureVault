@@ -102,7 +102,12 @@ function injectStringField(argsJson: string, key: string, value: string): string
     return `{"${key}":${encodedVal}}`;
   }
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-    return `{"${key}":${encodedVal},${trimmed.slice(1)}`;
+    // 尾插确保 serde_json 尾键优先，防止调用方传入同名路径字段覆盖沙箱目录
+    const inner = trimmed.slice(1, -1).trim();
+    if (inner === '') {
+      return `{"${key}":${encodedVal}}`;
+    }
+    return `{${inner},"${key}":${encodedVal}}`;
   }
   return `{"${key}":${encodedVal}}`;
 }

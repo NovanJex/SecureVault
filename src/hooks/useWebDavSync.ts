@@ -138,6 +138,9 @@ export function useWebDavSync({
   const inFlightRef = useRef(false);
   /** 防止保存防抖在解锁后的初始数据加载时误触发上传 */
   const readyRef = useRef(false);
+  /** 追踪当前锁定态，防止异步网络/合并返回后在已锁定状态下把明文写回内存 */
+  const isLockedRef = useRef(isLocked);
+  isLockedRef.current = isLocked;
 
   // 加载配置与快照
   useEffect(() => {
@@ -261,7 +264,9 @@ export function useWebDavSync({
       const mergedCipher = await encryptVault(result.mergedJson, masterKey);
       const mergedRaw = `${localSalt}:${mergedCipher}`;
       await saveSecureVaultFile(mergedRaw);
-      applyMergedVaultPayload?.(result.mergedJson, mergedCipher);
+      if (!isLockedRef.current) {
+        applyMergedVaultPayload?.(result.mergedJson, mergedCipher);
+      }
       const stat = await webdavUpload(url, username, password);
       await saveVaultBaseFile(mergedRaw).catch(() => {});
       const newHash = await computeSha256(mergedRaw);
@@ -279,6 +284,7 @@ export function useWebDavSync({
       return;
     }
 
+    if (isLockedRef.current) return;
     setPendingMerge({
       mergedJson: result.mergedJson,
       conflicts: result.conflicts,
@@ -418,7 +424,9 @@ export function useWebDavSync({
       const cipher = await encryptVault(finalJson, masterKey);
       const mergedRaw = `${salt}:${cipher}`;
       await saveSecureVaultFile(mergedRaw);
-      applyMergedVaultPayload?.(finalJson, cipher);
+      if (!isLockedRef.current) {
+        applyMergedVaultPayload?.(finalJson, cipher);
+      }
       setPendingMerge(null);
       setConflict(false);
 
@@ -442,31 +450,36 @@ export function useWebDavSync({
   }, [pendingMerge, masterKey, vaultSalt, resolveSavedPassword, resolvePassword, applyMergedVaultPayload, showToast]);
 
   const resolveConflict = useCallback(async (choice: ConflictChoice) => {
-    setConflict(false);
-    setPendingMerge(null);
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setBusy(true);
     try {
       await flushSave?.();
-      const password = await resolvePassword();
-      const { url, username } = form;
+      const targetUrl = pendingMerge?.url || form.url;
+      const targetUsername = pendingMerge?.username || form.username;
+      const password = pendingMerge?.useSavedPassword
+        ? await resolveSavedPassword()
+        : await resolvePassword();
       if (choice === "upload") {
         const localRaw = await loadSecureVaultFile();
         if (!localRaw) throw new Error(t("本地保险箱文件不存在"));
         const localHash = await computeSha256(localRaw);
-        await uploadLocal(url, username, password, localHash, localRaw);
+        await uploadLocal(targetUrl, targetUsername, password, localHash, localRaw);
       } else {
-        const dl = await webdavDownload(url, username, password);
-        await applyDownload(dl.content, dl.stat.etag || dl.stat.last_modified || "");
+        const dl = await webdavDownload(targetUrl, targetUsername, password);
+        if (!isLockedRef.current) {
+          await applyDownload(dl.content, dl.stat.etag || dl.stat.last_modified || "");
+        }
       }
+      setConflict(false);
+      setPendingMerge(null);
     } catch (e) {
       showToast?.(t("同步失败: ") + localizeError(e), "error");
     } finally {
       inFlightRef.current = false;
       setBusy(false);
     }
-  }, [form, flushSave, resolvePassword, uploadLocal, applyDownload, showToast]);
+  }, [pendingMerge, form, flushSave, resolveSavedPassword, resolvePassword, uploadLocal, applyDownload, showToast]);
 
   const handleDisconnect = useCallback(async () => {
     if (!window.confirm(t("确定要断开 WebDAV 同步吗？已保存的服务器地址与凭据将被删除。"))) return;
@@ -533,7 +546,7 @@ export function useWebDavSync({
           snapshot,
         });
 
-        if (decision === "upload" && !server.exists) {
+        if (decision === "upload") {
           await uploadLocal(url, username, password, localHash, localRaw);
         } else if (decision === "conflict") {
           await trySmartMerge({
@@ -546,12 +559,14 @@ export function useWebDavSync({
           });
         } else if (decision === "download") {
           const dl = await webdavDownload(url, username, password);
-          await applyDownload(dl.content, dl.stat.etag || dl.stat.last_modified || serverKey);
+          if (!isLockedRef.current) {
+            await applyDownload(dl.content, dl.stat.etag || dl.stat.last_modified || serverKey);
+          }
         }
-        readyRef.current = true;
       } catch {
         /* 解锁自动同步失败：静默，不打扰用户 */
       } finally {
+        if (!isLockedRef.current) readyRef.current = true;
         inFlightRef.current = false;
       }
     }, 800);

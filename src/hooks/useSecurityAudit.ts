@@ -44,8 +44,26 @@ export function calculateStrength(password: string): "weak" | "medium" | "strong
   return "weak";
 }
 
-/** 已知高风险密码特征（本地碰撞检测） */
-export const KNOWN_COMPROMISED = new Set(["password", "password123", "123456", "12345678", "qwerty", "admin", "letmein"]);
+/** 已知高风险弱/泄露密码特征（本地离线碰撞检测，小写匹配） */
+export const KNOWN_COMPROMISED = new Set([
+  "123456", "123456789", "12345678", "12345", "1234567", "1234567890", "1234", "123123",
+  "111111", "000000", "666666", "888888", "88888888", "654321", "987654321", "5201314",
+  "password", "password1", "password123", "passw0rd", "p@ssw0rd", "p@ssword", "passwd",
+  "qwerty", "qwerty123", "qwertyuiop", "qwert", "qwe123", "qweasd", "asdfgh", "asdfghjkl",
+  "zxcvbnm", "1q2w3e4r", "1qaz2wsx", "1q2w3e", "zaq12wsx", "qazwsx", "abc123", "abcd1234",
+  "admin", "admin123", "admin1234", "administrator", "root", "root123", "toor", "guest",
+  "test", "test123", "test1234", "demo", "user", "default", "changeme", "welcome", "welcome1",
+  "letmein", "monkey", "dragon", "baseball", "football", "shadow", "master", "superman",
+  "batman", "trustno1", "sunshine", "princess", "iloveyou", "starwars", "pokemon", "charlie",
+  "michael", "ashley", "jessica", "jennifer", "daniel", "matthew", "andrew", "joshua",
+  "login", "secret", "access", "service", "system", "oracle", "postgres", "mysql", "redis",
+  "qwerty1", "a123456", "a12345678", "aa123456", "abc123456", "123456a", "12345678a",
+  "1234qwer", "qwer1234", "asdf1234", "zxcv1234", "woaini", "woaini123", "woaini1314",
+  "aini1314", "1314520", "520520", "112233", "121212", "7777777", "999999", "00000000",
+  "11111111", "222222", "333333", "444444", "555555", "777777", "123321", "1234560",
+  "123456789a", "password!", "admin@123", "p@ssword1", "pass1234", "pass123", "1234abcd",
+  "abcd123", "qwerty12", "1q2w3e4r5t", "123qwe", "qwe123456", "qazwsxedc", "iloveyou1",
+]);
 
 /** 解析 UTC updatedAt 字符串（兼容 "YYYY-MM-DD HH:mm" 与 ISO 格式） */
 export function parseUpdatedAtMs(updatedAt?: string): number {

@@ -122,9 +122,11 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = ({
                   <p className="text-[10px] font-bold text-slate-400 tracking-wider uppercase">{t("快捷访问网址 URL")}</p>
                   <div className="flex items-center justify-between mt-1.5">
                     <p className="text-xs font-semibold text-blue-600 truncate mr-4 font-mono select-all">{item.url}</p>
-                    <button onClick={() => onOpenUrl(item.url || "")} className="text-slate-400 hover:text-blue-600 transition-colors shrink-0 cursor-pointer" title={t("在系统浏览器中打开")}>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </button>
+                    {item.url && (
+                      <button type="button" onClick={() => onOpenUrl(item.url || "")} className="text-slate-400 hover:text-blue-600 transition-colors shrink-0 cursor-pointer" title={t("在系统浏览器中打开")}>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -149,8 +151,10 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = ({
                   <div className="flex items-center justify-between mt-1.5">
                     <p className="text-xs font-bold text-slate-800 font-mono">{revealedPasswords[item.id + "_cvv"] ? item.cardCvv : "•••"}</p>
                     <div className="flex items-center space-x-2.5 ml-2">
-                      <button onClick={() => onToggleReveal(item.id + "_cvv")} className="text-slate-400 hover:text-blue-600 transition-colors">{revealedPasswords[item.id + "_cvv"] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}</button>
-                      <button onClick={() => onCopy(item.cardCvv || "", t("辅助说明码"))} className="text-slate-400 hover:text-blue-600 transition-colors"><Copy className="w-3.5 h-3.5" /></button>
+                      <button type="button" onClick={() => onToggleReveal(item.id + "_cvv")} className="text-slate-400 hover:text-blue-600 transition-colors cursor-pointer" title={revealedPasswords[item.id + "_cvv"] ? t("隐藏") : t("显示")}>{revealedPasswords[item.id + "_cvv"] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}</button>
+                      {item.cardCvv && (
+                        <button type="button" onClick={() => onCopy(item.cardCvv || "", t("辅助说明码"))} className="text-slate-400 hover:text-blue-600 transition-colors cursor-pointer" title={t("复制")}><Copy className="w-3.5 h-3.5" /></button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -334,26 +338,32 @@ const TotpSection: React.FC<{ secret: string; onCopy: (text: string, label: stri
   }
 
   const progress = ((TOTP_PERIOD - remaining) / TOTP_PERIOD) * 100;
+  const isExpiringSoon = remaining <= 5;
+  const formattedCode = code
+    ? (/^\d{6}$/.test(code) ? `${code.slice(0, 3)} ${code.slice(3)}` : code)
+    : "······";
 
   return (
-    <div className="bg-indigo-50/60 border border-indigo-200/70 p-4 rounded-lg relative group">
+    <div className={`p-4 rounded-lg relative group border transition-colors ${isExpiringSoon ? "bg-rose-50/60 border-rose-200/80" : "bg-indigo-50/60 border-indigo-200/70"}`}>
       <div className="flex items-center justify-between mb-2">
-        <p className="text-[10px] font-bold text-indigo-600 uppercase tracking-wider flex items-center space-x-1.5">
+        <p className={`text-[10px] font-bold uppercase tracking-wider flex items-center space-x-1.5 ${isExpiringSoon ? "text-rose-600" : "text-indigo-600"}`}>
           <KeyRound className="w-3 h-3" />
           <span>{t("两步验证码 (TOTP)")}</span>
         </p>
-        <button onClick={() => onCopy(code, t("验证码"))}
-          className="opacity-0 group-hover:opacity-100 text-indigo-500 hover:text-indigo-700 transition-all cursor-pointer flex items-center space-x-1 text-[10px] font-bold">
-          <Copy className="w-3 h-3" />
-          <span>{t("复制")}</span>
-        </button>
+        {code && (
+          <button type="button" onClick={() => onCopy(code, t("验证码"))}
+            className={`opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer flex items-center space-x-1 text-[10px] font-bold ${isExpiringSoon ? "text-rose-600 hover:text-rose-700" : "text-indigo-500 hover:text-indigo-700"}`}>
+            <Copy className="w-3 h-3" />
+            <span>{t("复制")}</span>
+          </button>
+        )}
       </div>
       <div className="flex items-end justify-between">
-        <span className="text-3xl font-bold font-mono text-indigo-800 tracking-[0.15em] tabular-nums">{code || "······"}</span>
-        <span className="text-[10px] font-mono text-indigo-500 mb-1">{remaining}s</span>
+        <span className={`text-3xl font-bold font-mono tracking-[0.15em] tabular-nums ${isExpiringSoon ? "text-rose-700" : "text-indigo-800"}`}>{formattedCode}</span>
+        <span className={`text-[10px] font-mono mb-1 font-semibold ${isExpiringSoon ? "text-rose-600" : "text-indigo-500"}`}>{remaining}s</span>
       </div>
-      <div className="mt-2 h-1 bg-indigo-100 rounded-full overflow-hidden">
-        <div className="h-full bg-indigo-500 rounded-full transition-all duration-1000 ease-linear" style={{ width: `${progress}%` }} />
+      <div className={`mt-2 h-1 rounded-full overflow-hidden ${isExpiringSoon ? "bg-rose-100" : "bg-indigo-100"}`}>
+        <div className={`h-full rounded-full transition-all duration-500 ease-linear ${isExpiringSoon ? "bg-rose-500" : "bg-indigo-500"}`} style={{ width: `${progress}%` }} />
       </div>
     </div>
   );
@@ -364,7 +374,9 @@ const Field: React.FC<{ label: string; value: string; onCopy: () => void }> = ({
     <p className="text-[10px] font-bold text-slate-400 tracking-wider uppercase">{label}</p>
     <div className="flex items-center justify-between mt-1.5">
       <p className="text-xs font-semibold text-slate-800 select-all font-mono">{value}</p>
-      <button onClick={onCopy} className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-blue-600 transition-all ml-2 cursor-pointer"><Copy className="w-3.5 h-3.5" /></button>
+      {value && (
+        <button type="button" onClick={onCopy} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-slate-400 hover:text-blue-600 transition-all ml-2 cursor-pointer" title={t("复制")}><Copy className="w-3.5 h-3.5" /></button>
+      )}
     </div>
   </div>
 );
@@ -384,7 +396,7 @@ const PasswordHistoryPanel: React.FC<{
   onRestore: (index: number) => void;
 }> = ({ history, onCopy, onRestore }) => {
   const [open, setOpen] = useState(false);
-  const [shown, setShown] = useState<Record<number, boolean>>({});
+  const [shown, setShown] = useState<Record<string, boolean>>({});
   return (
     <div className="border-b border-slate-100 pb-2.5">
       <button type="button" onClick={() => setOpen(!open)}
@@ -395,33 +407,37 @@ const PasswordHistoryPanel: React.FC<{
       </button>
       {open && (
         <div className="mt-2 space-y-1.5">
-          {history.map((h, i) => (
-            <div key={i} className="flex items-center justify-between bg-slate-50 border border-slate-200/70 rounded-lg px-2.5 py-1.5">
-              <span className="text-[10px] text-slate-400 font-mono shrink-0 mr-3">
-                {h.changedAt.slice(0, 16).replace("T", " ")}
-              </span>
-              <span className="flex-1 text-[11px] font-mono text-slate-700 truncate">
-                {shown[i] ? h.password : "••••••••"}
-              </span>
-              <div className="flex items-center space-x-1.5 shrink-0 ml-2">
-                <button type="button" onClick={() => setShown(prev => ({ ...prev, [i]: !prev[i] }))}
-                  className="text-slate-400 hover:text-indigo-600 transition-colors cursor-pointer"
-                  title={shown[i] ? t("隐藏密码") : t("显示密码")}>
-                  {shown[i] ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                </button>
-                <button type="button" onClick={() => onCopy(h.password, t("历史密码"))}
-                  className="text-slate-400 hover:text-indigo-600 transition-colors cursor-pointer"
-                  title={t("复制")}>
-                  <Copy className="w-3 h-3" />
-                </button>
-                <button type="button" onClick={() => onRestore(i)}
-                  className="text-[9px] font-bold text-indigo-600 hover:text-indigo-800 border border-indigo-200 rounded px-1.5 py-0.5 transition-colors cursor-pointer"
-                  title={t("恢复此密码")}>
-                  {t("恢复")}
-                </button>
+          {history.map((h, i) => {
+            const rowKey = `${h.changedAt}|${h.password}|${i}`;
+            const isShown = !!shown[rowKey];
+            return (
+              <div key={rowKey} className="flex items-center justify-between bg-slate-50 border border-slate-200/70 rounded-lg px-2.5 py-1.5">
+                <span className="text-[10px] text-slate-400 font-mono shrink-0 mr-3">
+                  {h.changedAt.slice(0, 16).replace("T", " ")}
+                </span>
+                <span className="flex-1 text-[11px] font-mono text-slate-700 truncate">
+                  {isShown ? h.password : "••••••••"}
+                </span>
+                <div className="flex items-center space-x-1.5 shrink-0 ml-2">
+                  <button type="button" onClick={() => setShown(prev => ({ ...prev, [rowKey]: !prev[rowKey] }))}
+                    className="text-slate-400 hover:text-indigo-600 transition-colors cursor-pointer"
+                    title={isShown ? t("隐藏密码") : t("显示密码")}>
+                    {isShown ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  </button>
+                  <button type="button" onClick={() => onCopy(h.password, t("历史密码"))}
+                    className="text-slate-400 hover:text-indigo-600 transition-colors cursor-pointer"
+                    title={t("复制")}>
+                    <Copy className="w-3 h-3" />
+                  </button>
+                  <button type="button" onClick={() => { setShown({}); onRestore(i); }}
+                    className="text-[9px] font-bold text-indigo-600 hover:text-indigo-800 border border-indigo-200 rounded px-1.5 py-0.5 transition-colors cursor-pointer"
+                    title={t("恢复此密码")}>
+                    {t("恢复")}
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

@@ -141,8 +141,8 @@ export function convertKdbxPayload(payload: KdbxImportPayload): ImportResult {
       notes: raw.notes
         ? tf.kdbxNote(raw.notes)
         : tf.kdbxNoteEmpty(),
-      strength: calculateStrength(raw.password),
-      updatedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
+      strength: raw.password ? calculateStrength(raw.password) : (type === "login" ? "weak" : "strong"),
+      updatedAt: new Date().toISOString(),
       isFavorite: raw.favorite,
       ignoreSecurityWarning: false,
       customFields: Object.keys(customFields).length > 0 ? customFields : undefined,

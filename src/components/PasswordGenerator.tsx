@@ -64,8 +64,8 @@ export const PasswordGenerator: React.FC<PasswordGeneratorProps> = ({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto lg:overflow-hidden p-3 lg:p-5 bg-slate-50 flex flex-col justify-start">
-        <div className="max-w-5xl w-full mx-auto bg-white border border-slate-200/80 rounded-2xl p-5 md:p-6 shadow-sm flex flex-col justify-between lg:h-full min-h-0 font-sans">
+      <div className="flex-1 overflow-y-auto p-3 lg:p-5 bg-slate-50 flex flex-col justify-start">
+        <div className="max-w-5xl w-full mx-auto bg-white border border-slate-200/80 rounded-2xl p-5 md:p-6 shadow-sm flex flex-col justify-between min-h-0 font-sans">
           <div className="flex-1 flex flex-col min-h-0 space-y-4 md:space-y-5">
 
             {/* Mode Tabs */}

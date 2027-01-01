@@ -45,7 +45,7 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({ data, on
             </>
           ) : (
             <>
-              {t("确定要彻底")} <strong className="text-rose-600">{t("删除")}</strong> {t("密码凭证")} <strong className="text-slate-800">{quotedName}</strong> {t("此操作不可撤销，无法恢复。")}
+              {t("确定要彻底")} <strong className="text-rose-600">{t("删除")}</strong> {t("密码凭证")} <strong className="text-slate-800">{quotedName}</strong>{isZh ? "吗？" : "? "} {t("此操作不可撤销，无法恢复。")}
             </>
           )
         ) : (

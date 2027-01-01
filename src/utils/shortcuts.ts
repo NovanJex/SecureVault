@@ -24,6 +24,7 @@ export type ShortcutAction =
   | "focus-search"
   | "new-item"
   | "lock-vault"
+  | "save-form"
   | "copy-password"
   | "copy-username"
   | "list-next"
@@ -63,8 +64,9 @@ export function resolveDesktopShortcut(
   const key = e.key.toLowerCase();
 
   if (mod && !e.shiftKey) {
-    if (key === "k") return "focus-search";
+    if (key === "k" && !ctx.inFormView) return "focus-search";
     if (key === "n" && !ctx.inFormView) return "new-item";
+    if (key === "s" && ctx.inFormView) return "save-form";
     if (key === "l") return "lock-vault";
     return null;
   }

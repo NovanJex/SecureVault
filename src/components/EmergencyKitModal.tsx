@@ -204,7 +204,7 @@ export default function EmergencyKitModal({
               </div>
               <div className="p-3 rounded-lg bg-white border border-slate-200/80">
                 <p className="text-[11px] text-slate-500">{t("WebDAV 同步地址（不含密码）")}</p>
-                <p className="font-mono font-semibold text-slate-900 mt-0.5 truncate" title={cleanWebdavUrl}>
+                <p className="font-mono font-semibold text-slate-900 mt-0.5 break-all" title={cleanWebdavUrl}>
                   {cleanWebdavUrl || t("未配置（仅本地备份）")}
                 </p>
               </div>
