@@ -6,6 +6,14 @@ description: Full release changelog for SecureVault Desktop from v1.0.0 to the l
 
 Full release timeline for **SecureVault Desktop**. The desktop app checks for updates on launch and lets you install new versions directly inside the app.
 
+## v1.10.1 (2027-01-01)
+
+> 🎊 **Happy New Year 2027!** Thank you to everyone using and supporting SecureVault. Wishing you a safe, smooth, and joyful year ahead—with your data always staying securely in your own hands.
+
+- **Security & Crash Hardening**: Corrected KDBX4 export Argon2id memory to a full 64 MiB, restricted Unix export permissions to `0600`, and switched auto-backups to atomic writes; blocked WebDAV `HTTPS → HTTP` redirect downgrades and capped downloads at 50 MiB; added wall-clock sleep-wake auto-lock checks; wiped both generator histories and search input on lock and blocked late async WebDAV writes; fixed UTF-8 slicing panics on non-ASCII inputs; hardened the HarmonyOS PC shell (CSP, `fileAccess(false)`, redacted logs, zeroed C++ NAPI buffers); removed plaintext `data-pass` attributes from browser extension DOM and added Enter-to-unlock.
+- **WebDAV Sync, Smart Merge & Import/Export Fixes**: Fixed offline unlock failures disabling auto-upload for the session, offline edits not uploading on reconnect, email-segment WebDAV paths (e.g. Nextcloud) missing `/vault.enc`, and stale merge baselines after master password changes; restored orphaned folders and preserved unknown fields during conflict resolution; excluded Trash from KDBX export and preserved full `otpauth://` URIs; fixed JSON merge import overwriting matching IDs, Safari/1Password detection, duplicate title suffixes, and mixed-timestamp sorting.
+- **Desktop Ergonomics & UI Polish**: Added a "Confirm Master Password" field on first-time setup; expanded search to cards, identities, and custom fields; added `⌘/Ctrl + S` form saving and scroll-into-view arrow navigation; added an Expired / Expiring Soon list to Security Audit and expanded the offline compromised password set; grouped 6-digit TOTP codes with a 5-second warning; fixed Emergency Kit PDF URL truncation, missing English conflict labels & `cardNumber` masking, background Tauri I/O/crypto, and `860×600` minimum window dimensions.
+
 ## v1.10.0 (2026-12-25)
 
 - **WebDAV Entry-Level Smart Merge (1:1 Mobile Alignment)**: Disjoint edits across devices are merged automatically without data loss; only concurrent edits or delete-vs-edit conflicts on the same entry open a per-item diff dialog, with overwritten passwords preserved automatically in Password History and permanent deletes protected by tombstones.
